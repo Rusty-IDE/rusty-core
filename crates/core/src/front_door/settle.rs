@@ -1,0 +1,211 @@
+//! The user's choice about work that is still open: look at it, keep it, or undo it.
+//!
+//! Work is open after a run that did not finish, and after a run in virtual mode that changed something. The next message
+//! goes on with it. The changes of a run that finished count as kept, and can still be undone until the next message, because
+//! finished work can be wrong as well. Each function here holds the lease of the chat, so no run can work in it meanwhile.
+//!
+//! Undoing goes in this order: put the files back, add the note to the chat, forget the originals. After a crash in between,
+//! the user is asked again, and doing it twice changes nothing.
+
+use super::{connections::Connections, parts::CoreParts};
+use crate::{
+    context::conversation::undone,
+    protocol::{
+        ConversationId, Entry, EntryNumber, Note, Reason, RunEvent, RunId, RunOutcome, SavedEntry,
+        Sequence, StoreError, WorkspacePath,
+    },
+    session::{close_broken_runs, KeptLease, LeaseError},
+    tools::{Changes, ChatChanges, ChoiceError, Decisions, FileError},
+};
+
+/// What is open in a chat. `None` when nothing is. It can be open without a changed file, after a run that only failed.
+pub(super) async fn open_changes(
+    chat: ConversationId,
+    core: &CoreParts,
+) -> Result<Option<Changes>, SettleError> {
+    let held = HeldChat::take(chat, core).await?;
+    let found = held.look().await;
+    held.lease.release().await;
+    found
+}
+
+/// Keeps the changes of a chat. Those of virtual mode are written into the project now.
+pub(super) async fn keep_changes(
+    chat: ConversationId,
+    decisions: &Decisions,
+    core: &CoreParts,
+) -> Result<(), SettleError> {
+    let held = HeldChat::take(chat, core).await?;
+    let done = held.keep(decisions).await;
+    held.lease.release().await;
+    done
+}
+
+/// Puts the files back, and hides the work from the model. Refused while any run works in the project, because it could
+/// take the files for changes of its own.
+pub(super) async fn undo_changes(
+    chat: ConversationId,
+    decisions: &Decisions,
+    core: &CoreParts,
+) -> Result<(), SettleError> {
+    if let Some(by) = core.active.any() {
+        return Err(SettleError::InUse { by });
+    }
+    let held = HeldChat::take(chat, core).await?;
+    let done = held.undo(decisions).await;
+    held.lease.release().await;
+    done
+}
+
+/// A chat that no run can use now.
+struct HeldChat<'a> {
+    chat: ConversationId,
+    /// Stands for the choice in the lease and in the entry it adds. It has no events, because no run works.
+    run: RunId,
+    lease: KeptLease,
+    changes: ChatChanges,
+    core: &'a CoreParts,
+}
+
+impl<'a> HeldChat<'a> {
+    async fn take(chat: ConversationId, core: &'a CoreParts) -> Result<Self, SettleError> {
+        let leases = &core.stores.leases;
+        close_broken_runs(leases.as_ref(), core.events.as_ref()).await?;
+        let scope = Connections::new(chat, core.clock.clone()).scope;
+        Ok(Self {
+            chat,
+            run: scope.run,
+            lease: KeptLease::take(leases.clone(), &scope).await?,
+            changes: core.workspace.changes(chat),
+            core,
+        })
+    }
+
+    async fn look(&self) -> Result<Option<Changes>, SettleError> {
+        match self.changes.first()? {
+            Some(_) => Ok(Some(self.changes.all().await?)),
+            None => Ok(None),
+        }
+    }
+
+    async fn keep(&self, decisions: &Decisions) -> Result<(), SettleError> {
+        self.changes.first()?.ok_or(SettleError::NothingOpen)?;
+        let settled = self.changes.keep(decisions).await?;
+        if !settled.left.is_empty() {
+            let entries = self.entries().await?;
+            self.record(&entries, not_kept(&settled.left)).await?;
+        }
+        Ok(self.changes.forget()?)
+    }
+
+    async fn undo(&self, decisions: &Decisions) -> Result<(), SettleError> {
+        let first = self.changes.first()?.ok_or(SettleError::NothingOpen)?;
+        let settled = self.changes.undo(decisions).await?;
+        let entries = self.entries().await?;
+        // A run that failed before its message was recorded leaves nothing to hide.
+        if let Some(last) = entries.last().filter(|last| last.number >= first) {
+            let why = self.how_it_ended(last).await?;
+            let note = undone(&entries, first, why, settled.left);
+            self.record(&entries, note).await?;
+        }
+        Ok(self.changes.forget()?)
+    }
+
+    async fn entries(&self) -> Result<Vec<SavedEntry>, StoreError> {
+        let chat = self.core.stores.conversations.load(self.chat).await?;
+        Ok(chat.entries)
+    }
+
+    async fn record(&self, entries: &[SavedEntry], entry: Entry) -> Result<(), StoreError> {
+        let last: Option<EntryNumber> = entries.last().map(|last| last.number);
+        let chats = &self.core.stores.conversations;
+        let added = chats.add(self.chat, last, self.run, vec![entry]).await;
+        added.map(drop)
+    }
+
+    /// How the run ended that added this entry.
+    async fn how_it_ended(&self, last: &SavedEntry) -> Result<Reason, StoreError> {
+        let mut events = Vec::new();
+        if let Some(run) = last.run {
+            events = self.core.events.read(run, Sequence(0)).await?;
+        }
+        Ok(match events.pop().map(|last| last.event) {
+            Some(RunEvent::Finished(outcome)) => in_words(outcome),
+            _ => in_words(RunOutcome::Interrupted),
+        })
+    }
+}
+
+fn in_words(outcome: RunOutcome) -> Reason {
+    match outcome {
+        RunOutcome::Completed { .. } => Reason::new("the work was finished"),
+        RunOutcome::Cancelled => Reason::new("the user stopped it"),
+        RunOutcome::LimitReached(why) | RunOutcome::Stopped(why) | RunOutcome::Failed(why) => why,
+        RunOutcome::Interrupted => Reason::new("it broke off in the middle"),
+    }
+}
+
+/// Tells the model which of its changes are not there.
+fn not_kept(left: &[WorkspacePath]) -> Entry {
+    let files: Vec<_> = left.iter().map(WorkspacePath::as_str).collect();
+    let text = "The user kept your changes, but not those of these files. They are as they were before your changes:";
+    Entry::Advice(Note {
+        name: "not_kept".into(),
+        text: format!("{text} {}", files.join(", ")),
+        reason: Reason::new("the user left out some files"),
+    })
+}
+
+/// The choice was not carried out. No file was changed, unless the reason says so.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SettleError {
+    /// A run works. Wait for its end, or stop it.
+    #[error("a run still works")]
+    InUse {
+        /// That run.
+        by: RunId,
+    },
+    /// Everything is kept or undone already.
+    #[error("nothing is open in this chat")]
+    NothingOpen,
+    /// Someone else changed these files too. Ask the user about each, and try again with the answers.
+    #[error("someone else changed some of the files too: {0:?}")]
+    NotDecided(Vec<WorkspacePath>),
+    /// Something did not work.
+    #[error("the changes cannot be used: {}", .0.0)]
+    Unavailable(Reason),
+}
+
+impl From<ChoiceError> for SettleError {
+    fn from(problem: ChoiceError) -> Self {
+        match problem {
+            ChoiceError::NotDecided(files) => Self::NotDecided(files),
+            ChoiceError::Failed(_) | ChoiceError::Unavailable(_) => {
+                Self::Unavailable(Reason::new(problem.to_string()))
+            }
+        }
+    }
+}
+
+impl From<LeaseError> for SettleError {
+    fn from(problem: LeaseError) -> Self {
+        match problem {
+            LeaseError::InUse { by } => Self::InUse { by },
+            LeaseError::Lost | LeaseError::Store(_) => {
+                Self::Unavailable(Reason::new(problem.to_string()))
+            }
+        }
+    }
+}
+
+impl From<StoreError> for SettleError {
+    fn from(problem: StoreError) -> Self {
+        Self::Unavailable(Reason::new(problem.to_string()))
+    }
+}
+
+impl From<FileError> for SettleError {
+    fn from(problem: FileError) -> Self {
+        Self::Unavailable(Reason::new(problem.to_string()))
+    }
+}

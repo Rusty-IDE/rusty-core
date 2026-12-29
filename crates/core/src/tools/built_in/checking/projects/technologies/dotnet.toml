@@ -1,0 +1,15 @@
+name = ".NET"
+found_by = ["*.sln", "*.slnx", "*.csproj", "*.fsproj", "*.vbproj"]
+compile = ["dotnet", "build"]
+test = ["dotnet", "test"]
+build = ["dotnet", "build"]
+format = ["dotnet", "format", "--verify-no-changes"]
+
+[whole]
+when = ["*.sln", "*.slnx"]
+
+[[one_test]]
+files = ["*.cs", "*.fs", "*.vb"]
+file = ["--filter", "FullyQualifiedName~{stem}"]
+name = ["--filter", "FullyQualifiedName~{name}"]
+both = ["--filter", "FullyQualifiedName~{stem}&FullyQualifiedName~{name}"]

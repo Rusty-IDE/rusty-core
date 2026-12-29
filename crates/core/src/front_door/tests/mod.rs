@@ -1,0 +1,21 @@
+//! Whole runs, from the request to the end, with a real database, real files and real commands.
+
+mod asking;
+mod auto;
+mod chats;
+mod clock;
+mod code_not_worse;
+mod ending;
+mod following;
+mod goals;
+#[cfg(unix)]
+mod mcp;
+mod replacing;
+mod script;
+mod settling;
+mod skills;
+mod starting;
+mod sub_agents;
+mod support;
+#[cfg(unix)]
+mod workflows;

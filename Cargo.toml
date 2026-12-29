@@ -1,0 +1,81 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+# Build-time profile tuning.
+#
+# Without these, every one of the ~390 resolved dependencies is compiled with
+# full debuginfo, which is what drove `target/` to 70 GB and 600k+ files in
+# `debug/deps`. Cargo never garbage-collects that directory, so the cost is
+# paid on every invocation: resolving artifacts out of it, linking against
+# it, and launching ~50 test binaries from it dominated wall time far more
+# than compiling or running the tests ever did.
+[profile.dev]
+# Enough for `file:line` in panics and backtraces — which is all the test
+# suite and day-to-day debugging actually consume — without emitting full
+# DWARF for every generic instantiation.
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+# Applies to dependencies only, never to workspace members. You do not step
+# into `libgit2-sys` or `ring`, so their debuginfo is pure weight.
+debug = false
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.90"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Rusty-IDE/rusty-core"
+authors = ["Victor Suciu Traian"]
+
+[workspace.dependencies]
+roxmltree = "0.21"
+shlex = "2"
+object = { version = "0.41", default-features = false, features = ["read", "std"] }
+iced-x86 = { version = "1", default-features = false, features = ["std", "decoder", "intel"] }
+yaxpeax-arch = { version = "0.3", default-features = false }
+yaxpeax-arm = { version = "0.5", default-features = false }
+tokio = { version = "1", default-features = false }
+tokio-util = "0.7"
+futures = "0.3"
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
+rmcp = { version = "3.17", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest-tls-no-provider"] }
+rustls-platform-verifier = "0.7"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false }
+schemars = "0.8"
+thiserror = "1"
+tracing = "0.1"
+regex = "1"
+git2 = "0.22"
+rusqlite = { version = "0.41", features = ["bundled"] }
+html2text = "0.12"
+libc = "0.2"
+ignore = "0.4"
+rustix = { version = "1", features = ["process"] }
+base64 = "0.22"
+zeroize = "1"
+tree-sitter = "0.25"
+tree-sitter-javascript = "0.23"
+tree-sitter-typescript = "0.23"
+tree-sitter-python = "0.23"
+tree-sitter-java = "0.23"
+tree-sitter-kotlin-ng = "1.1"
+tree-sitter-c-sharp = "0.23"
+tree-sitter-go = "0.23"
+tree-sitter-rust = "0.23"
+tree-sitter-php = "0.23"
+tree-sitter-cpp = "0.23"
+tree-sitter-ruby = "0.23"
+tree-sitter-hcl = "1.1"
+tree-sitter-yaml = "0.7"
+tree-sitter-bash = "0.25"
+toml = "1.1.8"
+sha2 = "0.10"
+tempfile = "3"

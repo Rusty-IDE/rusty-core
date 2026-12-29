@@ -1,0 +1,137 @@
+//! Reads what went wrong.
+
+use std::{sync::LazyLock, time::Duration};
+
+use regex::Regex;
+use serde_json::Value;
+
+use crate::{
+    models::{Adjustments, HiddenThinking, JsonForm, ThinkingForm, WireFailure},
+    protocol::{Detail, ModelError, Tokens},
+};
+
+/// A failed request in our terms.
+pub fn error(failure: &WireFailure) -> ModelError {
+    let usual = failure.as_model_error();
+    let WireFailure::Status { body, .. } = failure else {
+        return usual;
+    };
+    let said: Value = serde_json::from_str(body).unwrap_or_default();
+    known(&said).unwrap_or(usual)
+}
+
+/// An error in the middle of an answer. Some providers put its text at the top, others under `error`.
+pub fn stream_error(said: &Value) -> ModelError {
+    known(said).unwrap_or_else(|| {
+        let message = Problem::of(said).message;
+        // Without a message, all of it is better than nothing.
+        let text = message.map_or_else(|| said.to_string(), str::to_owned);
+        ModelError::Temporary(Detail { text })
+    })
+}
+
+/// What to change when only a setting was refused. Each setting is changed once.
+pub fn adjust(failure: &WireFailure, adjustments: &Adjustments) -> Option<Adjustments> {
+    let WireFailure::Status { body, .. } = failure else {
+        return None;
+    };
+    let has = |text: &str| body.contains(text);
+    let mut better = adjustments.clone();
+    if has("invalid_encrypted_content") || has("Invalid `signature`") {
+        better.hidden_thinking = HiddenThinking::LeaveOut;
+    } else if has("bound to a different conversation") || has("blocks cannot be modified") {
+        better.hidden_thinking = match adjustments.hidden_thinking {
+            HiddenThinking::Send => HiddenThinking::SinceRequest,
+            HiddenThinking::SinceRequest | HiddenThinking::LeaveOut => HiddenThinking::LeaveOut,
+        };
+    } else if has("thinking.type") || has("adaptive thinking is not supported") {
+        better.thinking = ThinkingForm::Other;
+    } else if [
+        "output_config.format",
+        "response_format",
+        "Schema is too complex",
+    ]
+    .into_iter()
+    .any(has)
+    {
+        better.json = JsonForm::InWords;
+    } else if adjustments.max_output.is_none() {
+        better.max_output = tokens_in(&LONGEST_REPLY, body);
+    }
+    (better != *adjustments).then_some(better)
+}
+
+/// The parts of an error that say what it is.
+struct Problem<'a> {
+    kind: &'a str,
+    message: Option<&'a str>,
+    resets_in: Option<Duration>,
+}
+
+impl<'a> Problem<'a> {
+    fn of(said: &'a Value) -> Self {
+        let error = if said["error"].is_object() {
+            &said["error"]
+        } else {
+            said
+        };
+        let text = |name: &str| error[name].as_str().filter(|text| !text.is_empty());
+        Self {
+            // OpenRouter has a number as its code.
+            kind: text("code")
+                .or_else(|| error["metadata"]["error_type"].as_str())
+                .or_else(|| text("type"))
+                .unwrap_or_default(),
+            message: text("message").or_else(|| text("detail")),
+            resets_in: error["resets_in_seconds"].as_u64().map(Duration::from_secs),
+        }
+    }
+}
+
+/// `None` for a kind of problem we do not know.
+fn known(said: &Value) -> Option<ModelError> {
+    let problem = Problem::of(said);
+    let message = problem.message.unwrap_or_default();
+    let detail = || Detail {
+        text: message.into(),
+    };
+    match problem.kind {
+        "context_length_exceeded" | "model_max_prompt_tokens_exceeded" => {
+            Some(window_full(message))
+        }
+        _ if message.contains("prompt is too long") => Some(window_full(message)),
+        "usage_limit_reached" | "rate_limit_exceeded" => Some(ModelError::RateLimited {
+            retry_after: problem.resets_in,
+        }),
+        "model_not_found" | "model_not_supported" => Some(ModelError::ModelNotAvailable(detail())),
+        "insufficient_quota" | "quota_exceeded" | "usage_not_included" | "invalid_prompt" => {
+            Some(ModelError::BadRequest(detail()))
+        }
+        _ if message.contains("model is not supported") => {
+            Some(ModelError::ModelNotAvailable(detail()))
+        }
+        _ => None,
+    }
+}
+
+fn window_full(message: &str) -> ModelError {
+    ModelError::WindowFull {
+        limit: tokens_in(&WINDOW, message),
+    }
+}
+
+type Pattern = LazyLock<Option<Regex>>;
+
+/// The window, as OpenAI, Anthropic and Copilot say it.
+static WINDOW: Pattern = LazyLock::new(|| {
+    let forms = r"(?i)(?:maximum context length (?:is|of)|tokens >|exceeds the limit of) ([\d,]+)";
+    Regex::new(forms).ok()
+});
+
+/// The longest reply, as in "max_tokens: 64000 > 32000".
+static LONGEST_REPLY: Pattern = LazyLock::new(|| Regex::new(r"max_tokens: [\d,]+ > ([\d,]+)").ok());
+
+fn tokens_in(pattern: &Pattern, text: &str) -> Option<Tokens> {
+    let found = pattern.as_ref()?.captures(text)?;
+    found[1].replace(',', "").parse().ok().map(Tokens)
+}

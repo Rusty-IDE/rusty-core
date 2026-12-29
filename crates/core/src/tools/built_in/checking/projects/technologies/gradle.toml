@@ -1,0 +1,21 @@
+name = "Gradle"
+found_by = ["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"]
+# Android has no testClasses.
+compile = [{ when = ["android"], run = ["gradle", "assembleDebug"] }, { run = ["gradle", "testClasses"] }]
+test = [{ when = ["android"], run = ["gradle", "testDebugUnitTest"] }, { run = ["gradle", "test"] }]
+build = [{ when = ["android"], run = ["gradle", "assemble"] }, { run = ["gradle", "build"] }]
+
+[[program]]
+name = "gradle"
+when = ["gradlew"]
+use = ["./gradlew"]
+
+[whole]
+when = ["settings.gradle", "settings.gradle.kts"]
+part = ["-p", "{part}"]
+
+[[one_test]]
+files = ["*.java", "*.kt", "*.groovy", "*.scala"]
+file = ["--tests", "*{stem}"]
+name = ["--tests", "*{name}*"]
+both = ["--tests", "*{stem}.*{name}*"]

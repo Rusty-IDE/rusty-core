@@ -1,0 +1,20 @@
+name = "Cargo"
+found_by = ["Cargo.toml"]
+# The Rust half of a Tauri app belongs to the project around it.
+joins_parent_when = ["tauri.conf.json", "tauri.conf.json5", "Tauri.toml"]
+compile = ["cargo", "check", "{all}", "--all-targets"]
+lint = ["cargo", "clippy", "{all}", "--all-targets"]
+test = ["cargo", "test", "{all}"]
+build = ["cargo", "build", "{all}"]
+format = ["cargo", "fmt", "--check"]
+
+[whole]
+when = ["[workspace]"]
+all = ["--workspace"]
+leaves_out = "exclude"
+
+# Cargo cannot run the tests of one source file, only those of a file in tests/.
+[[one_test]]
+files = ["**/tests/*.rs", "!**/src/**"]
+file = ["--test", "{stem}"]
+name = ["{name}"]

@@ -1,0 +1,18 @@
+# The first check only prepares the build folder.
+name = "CMake"
+found_by = ["CMakeLists.txt"]
+compile = [
+  { when = ["build/CMakeCache.txt"], run = ["cmake", "--build", "build"] },
+  { run = ["cmake", "-S", ".", "-B", "build"] },
+]
+build = [
+  { when = ["build/CMakeCache.txt"], run = ["cmake", "--build", "build"] },
+  { run = ["cmake", "-S", ".", "-B", "build"] },
+]
+test = ["ctest", "--test-dir", "build", "--output-on-failure"]
+
+[whole]
+when = ["add_subdirectory"]
+
+[[one_test]]
+name = ["-R", "{pattern}"]

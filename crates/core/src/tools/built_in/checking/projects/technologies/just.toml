@@ -1,0 +1,4 @@
+name = "just"
+found_by = ["justfile", "Justfile", ".justfile"]
+only_fills_gaps = true
+tasks = { list = "just", run = ["just", "{task}"] }

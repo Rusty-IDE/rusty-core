@@ -1,0 +1,22 @@
+# `package` runs all tests, so `test-compile` is the quick check.
+name = "Maven"
+found_by = ["pom.xml"]
+compile = ["mvn", "-q", "test-compile"]
+test = ["mvn", "test"]
+build = ["mvn", "package"]
+
+[[program]]
+name = "mvn"
+when = ["mvnw"]
+use = ["./mvnw"]
+
+[whole]
+when = ["<modules>"]
+part = ["-pl", "{part}", "-am"]
+
+# With several modules, those without the test must not fail.
+[[one_test]]
+files = ["*.java", "*.kt", "*.groovy", "*.scala"]
+file = ["-Dtest={stem}", "-Dsurefire.failIfNoSpecifiedTests=false"]
+name = ["-Dtest={name}", "-Dsurefire.failIfNoSpecifiedTests=false"]
+both = ["-Dtest={stem}#*{name}*", "-Dsurefire.failIfNoSpecifiedTests=false"]

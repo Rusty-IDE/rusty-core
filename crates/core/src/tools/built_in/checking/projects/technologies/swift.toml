@@ -1,0 +1,12 @@
+name = "Swift"
+found_by = ["Package.swift"]
+compile = ["swift", "build", "--build-tests"]
+lint = [{ when = [".swiftlint.yml"], run = ["swiftlint"] }]
+test = ["swift", "test"]
+build = ["swift", "build"]
+
+[[one_test]]
+files = ["*.swift"]
+file = ["--filter", "{stem}"]
+name = ["--filter", "{pattern}"]
+both = ["--filter", "{stem}.*{pattern}"]

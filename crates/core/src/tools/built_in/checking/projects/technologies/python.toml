@@ -1,0 +1,59 @@
+name = "Python"
+found_by = ["pyproject.toml", "requirements.txt", "setup.py", "setup.cfg", "Pipfile"]
+compile = [
+  { when = ["mypy", "mypy.ini"], run = ["python3", "-m", "mypy", "."] },
+  { when = ["pyright", "pyrightconfig.json"], run = ["python3", "-m", "pyright"] },
+]
+lint = [
+  { when = ["ruff", "ruff.toml", ".ruff.toml"], run = ["python3", "-m", "ruff", "check", "."] },
+  { when = ["flake8", ".flake8"], run = ["python3", "-m", "flake8"] },
+]
+test = [
+  { when = ["pytest", "pytest.ini", "conftest.py", "tox.ini"], run = ["python3", "-m", "pytest"] },
+  { when = ["manage.py"], run = ["python3", "manage.py", "test"] },
+]
+format = [
+  { when = ["ruff", "ruff.toml", ".ruff.toml"], run = ["python3", "-m", "ruff", "format", "--check", "."] },
+  { when = ["black"], run = ["python3", "-m", "black", "--check", "."] },
+]
+
+[[program]]
+name = "python3"
+when = ["uv.lock", "tool.uv"]
+use = ["uv", "run", "python"]
+
+[[program]]
+name = "python3"
+when = ["poetry.lock", "tool.poetry"]
+use = ["poetry", "run", "python"]
+
+[[program]]
+name = "python3"
+when = ["pdm.lock", "tool.pdm"]
+use = ["pdm", "run", "python"]
+
+[[program]]
+name = "python3"
+when = ["Pipfile"]
+use = ["pipenv", "run", "python"]
+
+[[program]]
+name = "python3"
+when = [".venv/bin/activate"]
+use = [".venv/bin/python"]
+
+[[program]]
+name = "python3"
+when = ["venv/bin/activate"]
+use = ["venv/bin/python"]
+
+[[program]]
+name = "python3"
+when = [".venv/Scripts/activate"]
+use = [".venv/Scripts/python"]
+
+[[one_test]]
+runner = "pytest"
+files = ["*.py"]
+file = ["{file}"]
+name = ["-k", "{name}"]

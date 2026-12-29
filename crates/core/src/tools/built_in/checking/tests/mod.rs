@@ -1,0 +1,10 @@
+//! Tests of the project checks.
+
+mod after_changes;
+mod errors;
+mod finding;
+mod one_test;
+mod running;
+mod saving;
+mod support;
+mod technologies;

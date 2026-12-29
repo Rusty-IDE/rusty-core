@@ -1,0 +1,80 @@
+# The scripts of package.json. Without one, only the types can be checked.
+name = "npm"
+found_by = ["package.json"]
+tasks = { list = "scripts", run = ["npm", "run", "{task}"] }
+compile = [{ when = ["tsconfig.json"], run = ["npx", "tsc", "--noEmit"] }]
+
+[[program]]
+name = "npm"
+when = ["pnpm@"]
+when_above = ["pnpm-lock.yaml"]
+use = ["pnpm"]
+
+[[program]]
+name = "npm"
+when = ["yarn@"]
+when_above = ["yarn.lock"]
+use = ["yarn"]
+
+[[program]]
+name = "npm"
+when = ["bun@"]
+when_above = ["bun.lock", "bun.lockb"]
+use = ["bun"]
+
+[[program]]
+name = "npx"
+when = ["pnpm@"]
+when_above = ["pnpm-lock.yaml"]
+use = ["pnpm", "exec"]
+
+[[program]]
+name = "npx"
+when = ["yarn@"]
+when_above = ["yarn.lock"]
+use = ["yarn"]
+
+[[program]]
+name = "npx"
+when = ["bun@"]
+when_above = ["bun.lock", "bun.lockb"]
+use = ["bunx"]
+
+[[one_test]]
+runner = "vitest"
+files = ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"]
+file = ["{file}"]
+name = ["-t", "{pattern}"]
+
+[[one_test]]
+runner = "jest"
+files = ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"]
+file = ["{file}"]
+name = ["-t", "{pattern}"]
+
+# Watches for changes and never ends, unless it is told not to.
+[[one_test]]
+runner = "react-scripts"
+always = ["--watchAll=false"]
+files = ["*.ts", "*.tsx", "*.js", "*.jsx"]
+file = ["{file}"]
+name = ["-t", "{pattern}"]
+
+# Angular watches too.
+[[one_test]]
+runner = "ng"
+always = ["--watch=false"]
+files = ["*.spec.ts"]
+file = ["--include={file}"]
+
+[[one_test]]
+runner = "mocha"
+files = ["*.ts", "*.mts", "*.js", "*.mjs", "*.cjs"]
+file = ["{file}"]
+name = ["-g", "{pattern}"]
+
+[[one_test]]
+runner = "playwright"
+files = ["*.ts", "*.js", "*.mjs"]
+file = ["{file}"]
+name = ["-g", "{pattern}"]

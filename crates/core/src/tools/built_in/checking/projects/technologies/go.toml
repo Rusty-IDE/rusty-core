@@ -1,0 +1,13 @@
+# Vet compiles the tests too.
+name = "Go"
+found_by = ["go.mod"]
+compile = ["go", "vet", "./..."]
+lint = [{ when = [".golangci.yml", ".golangci.yaml", ".golangci.toml"], run = ["golangci-lint", "run"] }, { run = ["go", "vet", "./..."] }]
+test = ["go", "test", "./..."]
+build = ["go", "build", "./..."]
+
+# Go tests a folder at a time.
+[[one_test]]
+files = ["*_test.go"]
+in_its_folder = true
+name = ["-run", "{pattern}"]

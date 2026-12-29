@@ -1,0 +1,21 @@
+name = "PHP"
+found_by = ["composer.json"]
+tasks = { list = "scripts", run = ["composer", "run", "{task}"] }
+lint = [{ when = ["phpstan"], run = ["vendor/bin/phpstan", "analyse"] }, { when = ["psalm"], run = ["vendor/bin/psalm"] }]
+test = [
+  { when = ["pestphp"], run = ["vendor/bin/pest"] },
+  { when = ["phpunit", "phpunit.xml", "phpunit.xml.dist"], run = ["vendor/bin/phpunit"] },
+]
+format = [{ when = ["pint"], run = ["vendor/bin/pint", "--test"] }]
+
+[[one_test]]
+runner = "phpunit"
+files = ["*.php"]
+file = ["{file}"]
+name = ["--filter", "{pattern}"]
+
+[[one_test]]
+runner = "pest"
+files = ["*.php"]
+file = ["{file}"]
+name = ["--filter", "{pattern}"]

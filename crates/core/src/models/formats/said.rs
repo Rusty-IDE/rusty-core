@@ -1,0 +1,147 @@
+//! What a model reads of the history, before it is written in a provider's format.
+
+use crate::models::{Adjustments, HiddenThinking, JsonForm};
+use crate::protocol::{
+    CallId, Detail, Entry, HistoryItem, MessagePart, ModelError, ModelInput, Note, Reply,
+    ReplyFormat, ToolOutcome, UserMessage,
+};
+
+/// Every provider knows only these three.
+#[derive(Debug, PartialEq)]
+pub enum Said<'a> {
+    /// Read as coming from the user. Notes of the core are inside a tag, so the model can tell them apart.
+    User(String),
+    /// What the model said before.
+    Reply(&'a Reply),
+    /// The answer to a tool call.
+    ToolResult {
+        /// The call.
+        call: &'a CallId,
+        /// What the model reads.
+        text: &'a str,
+    },
+}
+
+/// The texts of the instructions. The last one asks for JSON when the setting of the provider cannot be used.
+pub fn instructions(input: &ModelInput, adjustments: &Adjustments) -> Vec<String> {
+    let mut texts: Vec<_> = input
+        .instructions
+        .iter()
+        .map(|part| part.text.clone())
+        .collect();
+    if let (ReplyFormat::Json { schema, .. }, JsonForm::InWords) =
+        (&input.settings.format, adjustments.json)
+    {
+        texts.push(format!(
+            "Give your final answer only as JSON that fits this schema, without any other words:\n{schema}"
+        ));
+    }
+    texts
+}
+
+/// The schema that goes into the setting of the provider, with its name.
+pub fn schema_setting<'a>(
+    input: &'a ModelInput,
+    adjustments: &Adjustments,
+) -> Option<(&'a str, &'a serde_json::Value)> {
+    match &input.settings.format {
+        ReplyFormat::Json { name, schema } if adjustments.json == JsonForm::Setting => {
+            Some((name, schema))
+        }
+        ReplyFormat::Json { .. } | ReplyFormat::Text => None,
+    }
+}
+
+/// Everything after the instructions, in the order the model reads it.
+pub struct Conversation<'a> {
+    /// The history, with the facts for this run after the latest message of the user.
+    pub items: Vec<Said<'a>>,
+    /// Where that message is.
+    request: usize,
+}
+
+impl<'a> Conversation<'a> {
+    /// The conversation of an input.
+    ///
+    /// The facts are not at the end, where they would move with every call. Everything before a reply then stays as it
+    /// was while the run goes on. The provider's cache needs that, and some models refuse their hidden thinking
+    /// otherwise.
+    ///
+    /// Known weakness: the next run has its own facts, and those of the last run are gone from the middle. The provider
+    /// then reads everything after them again. Keeping the facts in the history would avoid it.
+    pub fn new(input: &'a ModelInput) -> Result<Self, ModelError> {
+        let is_user = |item: &HistoryItem| matches!(item, HistoryItem::Entry(Entry::User(_)));
+        let request = input.history.iter().rposition(is_user);
+        let request = request.unwrap_or(input.history.len().saturating_sub(1));
+        let items: Result<Vec<_>, _> = input.history.iter().map(said).collect();
+        let mut items = items?;
+        let facts = input.changing.iter();
+        let facts = facts.map(|part| Said::User(tagged("current", &part.name.0, &part.text)));
+        let after = items.len().min(request + 1);
+        items.splice(after..after, facts);
+        Ok(Self { items, request })
+    }
+
+    /// Whether the hidden thinking of the reply at this place goes back.
+    pub fn sends_thinking(&self, place: usize, adjustments: &Adjustments) -> bool {
+        match adjustments.hidden_thinking {
+            HiddenThinking::Send => true,
+            HiddenThinking::SinceRequest => place > self.request,
+            HiddenThinking::LeaveOut => false,
+        }
+    }
+}
+
+/// Who said an item. Refuses what the context should have turned into a note, so that nothing is left out in silence.
+pub fn said(item: &HistoryItem) -> Result<Said<'_>, ModelError> {
+    let entry = match item {
+        HistoryItem::Summary(text) => {
+            let tagged = format!("<earlier_conversation>\n{text}\n</earlier_conversation>");
+            return Ok(Said::User(tagged));
+        }
+        HistoryItem::Entry(entry) => entry,
+    };
+    match entry {
+        Entry::User(message) => Ok(Said::User(text_of(message))),
+        Entry::Reply(reply) => Ok(Said::Reply(reply)),
+        Entry::ToolResult { call, outcome } => Ok(Said::ToolResult {
+            call,
+            text: result(outcome),
+        }),
+        Entry::JobFinished(job) => Ok(Said::User(tagged(
+            "background_job",
+            &job.info.label,
+            result(&job.outcome),
+        ))),
+        Entry::Advice(note) => {
+            let Note { name, text, .. } = note;
+            Ok(Said::User(tagged("note", name, text)))
+        }
+        Entry::SkillChosen(_)
+        | Entry::WorkflowStarted(_)
+        | Entry::WorkflowLeft
+        | Entry::Goal(_)
+        | Entry::Undone(_)
+        | Entry::CarriedOver(_) => Err(ModelError::BadRequest(Detail {
+            text: "the history holds an entry that no model can read".into(),
+        })),
+    }
+}
+
+/// Text of the core in a tag, with the name of what it is about.
+fn tagged(tag: &str, name: &str, text: &str) -> String {
+    format!("<{tag} name=\"{name}\">\n{text}\n</{tag}>")
+}
+
+fn text_of(message: &UserMessage) -> String {
+    let texts = message.parts.iter();
+    let texts: Vec<_> = texts.map(|MessagePart::Text(text)| text.as_str()).collect();
+    texts.join("\n\n")
+}
+
+fn result(outcome: &ToolOutcome) -> &str {
+    match outcome {
+        ToolOutcome::Done { text, .. } | ToolOutcome::Failed { text, .. } => text,
+        ToolOutcome::Stopped { .. } => "Stopped before it ended.",
+    }
+}

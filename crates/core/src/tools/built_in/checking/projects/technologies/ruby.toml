@@ -1,0 +1,20 @@
+name = "Ruby"
+found_by = ["Gemfile"]
+lint = [{ when = ["rubocop", ".rubocop.yml"], run = ["bundle", "exec", "rubocop"] }]
+test = [
+  { when = [".rspec", "rspec", "rspec-rails"], run = ["bundle", "exec", "rspec"] },
+  { when = ["bin/rails"], run = ["bin/rails", "test"] },
+  { when = ["Rakefile"], run = ["bundle", "exec", "rake", "test"] },
+]
+
+[[one_test]]
+runner = "rspec"
+files = ["*_spec.rb"]
+file = ["{file}"]
+name = ["-e", "{name}"]
+
+[[one_test]]
+runner = "rails"
+files = ["*_test.rb"]
+file = ["{file}"]
+name = ["-n", "/{pattern}/"]

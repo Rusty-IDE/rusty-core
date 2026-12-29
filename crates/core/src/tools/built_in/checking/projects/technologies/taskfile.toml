@@ -1,0 +1,4 @@
+name = "Task"
+found_by = ["Taskfile.yml", "Taskfile.yaml"]
+only_fills_gaps = true
+tasks = { list = "taskfile", run = ["task", "{task}"] }

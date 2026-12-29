@@ -1,0 +1,4 @@
+name = "Make"
+found_by = ["Makefile", "makefile", "GNUmakefile"]
+only_fills_gaps = true
+tasks = { list = "make", run = ["make", "{task}"] }

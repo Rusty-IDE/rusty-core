@@ -1,0 +1,12 @@
+name = "Deno"
+found_by = ["deno.json", "deno.jsonc"]
+tasks = { list = "tasks", run = ["deno", "task", "{task}"] }
+compile = ["deno", "check", "."]
+lint = ["deno", "lint"]
+test = ["deno", "test"]
+format = ["deno", "fmt", "--check"]
+
+[[one_test]]
+files = ["*.ts", "*.tsx", "*.js", "*.jsx", "*.mjs"]
+file = ["{file}"]
+name = ["--filter", "{name}"]

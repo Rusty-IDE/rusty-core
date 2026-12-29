@@ -1,0 +1,28 @@
+//! The changes of a run while it works.
+
+use super::{Attempt, ChangeRefused, ChangedFile, VirtualFiles};
+
+/// Everything a chat changed since its open work began. The run writes to the same ones, so nothing is missing here.
+#[derive(Clone)]
+pub enum OpenChanges {
+    /// Made in the project.
+    Real(Attempt),
+    /// Only saved beside the chat, as in virtual mode.
+    Drafts(VirtualFiles),
+}
+
+impl OpenChanges {
+    /// Every file that is not as it was before the work, also those a command changed. What was changed before that is not
+    /// in it, such as work the user did not commit yet.
+    pub async fn files(&self) -> Result<Vec<ChangedFile>, ChangeRefused> {
+        match self {
+            Self::Real(attempt) => Ok(attempt.changes().await?.files),
+            Self::Drafts(files) => files.waiting().await,
+        }
+    }
+
+    /// Whether the files on the disk do not have them.
+    pub fn are_drafts(&self) -> bool {
+        matches!(self, Self::Drafts(_))
+    }
+}
