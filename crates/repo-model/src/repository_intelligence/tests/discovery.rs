@@ -359,3 +359,36 @@ fn the_builder_passes_source_extensions_to_discovery() {
         .unwrap();
     assert_eq!(snapshot.graph.source_files.len(), 1);
 }
+
+#[test]
+fn what_git_leaves_out_is_not_code_of_the_repository() {
+    let dir = tempdir().unwrap();
+    let files = [
+        (".git/HEAD", ""),
+        (".git/info/exclude", "mine.rs\n"),
+        (".gitignore", "/generated/\n*.gen.rs\n!kept.gen.rs\n"),
+        ("generated/a.rs", ""),
+        ("src/generated/a.rs", ""),
+        ("src/b.gen.rs", ""),
+        ("src/kept.gen.rs", ""),
+        ("src/mine.rs", ""),
+        ("src/.gitignore", "own.rs\n"),
+        ("src/own.rs", ""),
+        ("own.rs", ""),
+        ("clone/.git/HEAD", ""),
+        ("clone/a.rs", ""),
+        ("worktree/.git", "gitdir: ../.git/worktrees/worktree"),
+        ("worktree/Cargo.toml", "[package]\nname=\"twice\"\n"),
+    ];
+    for (path, text) in files {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let (limits, cancel) = (DiscoveryLimits::default(), CancellationToken::new());
+    let found = discover_filesystem(dir.path(), &limits, &cancel).unwrap();
+    let sources: Vec<_> = found.source_files.iter().map(|f| f.as_path()).collect();
+    let wanted = ["own.rs", "src/generated/a.rs", "src/kept.gen.rs"];
+    assert_eq!(sources, wanted.map(Path::new));
+    assert!(found.packages.is_empty());
+}

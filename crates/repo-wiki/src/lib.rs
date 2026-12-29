@@ -13,7 +13,6 @@ pub mod facts;
 mod model;
 mod render;
 mod source;
-pub mod tests_of;
 pub mod written;
 
 pub use context::{
@@ -24,3 +23,4 @@ pub use context::{
 pub use error::WikiError;
 pub use model::{Citation, Fact, Page, PageId, PageLevel, PageStatus, Section};
 pub use render::{PageRenderer, TreeEntry};
+pub use rusty_repo_model::test_files as tests_of;

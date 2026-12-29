@@ -6,7 +6,10 @@ use std::{
 
 use tokio_util::sync::CancellationToken;
 
-use super::contained_fs::{read_contained_directory, DirectoryEntry};
+use super::{
+    contained_fs::{read_contained_directory, DirectoryEntry},
+    left_out::{is_repository, Rules},
+};
 use crate::repository_intelligence::{
     DiscoveryDiagnostic, DiscoveryError, DiscoveryLimits, RootRelativePath,
 };
@@ -86,8 +89,8 @@ struct TreeScanner<'a> {
 
 impl TreeScanner<'_> {
     fn run(&mut self) -> Result<(), DiscoveryError> {
-        let mut pending = vec![(PathBuf::new(), 0usize)];
-        while let Some((directory, depth)) = pending.pop() {
+        let mut pending = vec![(PathBuf::new(), 0usize, Rules::of_repository(self.root))];
+        while let Some((directory, depth, rules)) = pending.pop() {
             self.check_cancelled()?;
             if depth > self.limits.max_depth {
                 self.scan.omitted_entries += 1;
@@ -96,8 +99,13 @@ impl TreeScanner<'_> {
             let Some(entries) = self.list_directory(&directory)? else {
                 continue;
             };
-            let children = self.classify_entries(&directory, entries)?;
-            pending.extend(children.into_iter().rev().map(|path| (path, depth + 1)));
+            if depth > 0 && is_repository(&entries) {
+                continue;
+            }
+            let rules = rules.in_directory(self.root, &directory, &entries);
+            let children = self.classify_entries(&directory, entries, &rules)?;
+            let children = children.into_iter().rev();
+            pending.extend(children.map(|path| (path, depth + 1, rules.clone())));
         }
         Ok(())
     }
@@ -135,6 +143,7 @@ impl TreeScanner<'_> {
         &mut self,
         directory: &Path,
         entries: Vec<DirectoryEntry>,
+        rules: &Rules,
     ) -> Result<Vec<PathBuf>, DiscoveryError> {
         let mut entries = entries.into_iter();
         let mut children = Vec::new();
@@ -152,6 +161,9 @@ impl TreeScanner<'_> {
                 continue;
             }
             let child = directory.join(&entry.name);
+            if rules.leave_out(&self.root.join(&child), entry.is_directory) {
+                continue;
+            }
             if entry.is_directory {
                 children.push(child);
             } else if entry.is_regular_file {

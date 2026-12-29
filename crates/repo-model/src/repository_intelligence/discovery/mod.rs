@@ -5,6 +5,7 @@
 //! 2. Manifest adapters turn each manifest into packages and workspace declarations.
 //! 3. `workspace_membership` and `assemble` combine them into a [`RepositoryStructure`].
 mod contained_fs;
+mod left_out;
 mod tree_walk;
 mod workspace_membership;
 
@@ -27,7 +28,8 @@ use super::{
     },
 };
 
-/// Filesystem scanner; symlinks and common generated/vendor directories are skipped.
+/// Filesystem scanner; symlinks, common generated/vendor directories, what a
+/// `.gitignore` names, and repositories inside of this one are skipped.
 #[derive(Clone)]
 pub struct FsRepositoryDiscovery {
     adapters: Vec<Arc<dyn ManifestAdapter>>,
@@ -193,7 +195,11 @@ impl RepositoryDiscovery for FsRepositoryDiscovery {
         limits: &DiscoveryLimits,
         cancel: CancellationToken,
     ) -> Result<RepositoryStructure, DiscoveryError> {
-        self.scan(root, limits, &cancel)
+        // It reads many files, which would hold up the other tasks of its thread.
+        let (scanner, root, limits) = (self.clone(), root.to_owned(), limits.clone());
+        tokio::task::spawn_blocking(move || scanner.scan(&root, &limits, &cancel))
+            .await
+            .map_err(|error| DiscoveryError::Failed(error.to_string()))?
     }
 }
 
