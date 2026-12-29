@@ -5,7 +5,7 @@ Status: draft for review, updated 2026-12-27. The interfaces are in
 
 **Where the code is.** Since 2026-12-29 this repository holds the new core and the 16 analysis crates, and nothing
 of the old core. "The old core", "the old crates" and "55 crates" below mean `traian18/rusty-core`, which stays as it
-is for the last version of the old IDE. The new IDE is written in GPUI and gets a repository of its own.
+is for the last version of the old IDE. The new IDE is written in GPUI, in the repository `Rusty-IDE/rusty-ide`.
 
 This is the overall design. The interfaces, what each implementation must do, the patterns and the coding
 standards are in [CORE_INTERFACES.md](CORE_INTERFACES.md). Where a code sketch here differs from
