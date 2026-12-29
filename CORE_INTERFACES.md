@@ -479,9 +479,10 @@ reply always holds what was shown, with every provider.
 | Secrets | Known forms of keys, and `password = ...` only when the value has letters and digits. The user is told once per run |
 
 **Signing in to Copilot** needs no SDK and no program. The core asks GitHub for a code, the app shows it, and the user types
-it on GitHub's page. The core then saves the tokens through `Credentials`. An app cancels by dropping the login. A saved
-sign-in names its GitHub, and is never sent to another one. `OldCopilotSignIn` reads a sign-in of the old core,
-and gives back what to save after a renewal, so that both cores can use the same one.
+it on GitHub's page. The core then saves the tokens through `Credentials`. An app cancels by dropping the login.
+`Login::account` says whose sign-in is saved, without asking the provider. A saved sign-in names its GitHub, and is
+never sent to another one. `OldCopilotSignIn` reads a sign-in of the old core, and gives back what to save after a
+renewal, so that both cores can use the same one.
 
 **Copilot has three data formats.** Its list of models says which ones a model accepts. The bridge takes Anthropic's
 first, then Responses, then Chat Completions. A model that is not on the list is known by its name; Claude then gets Chat Completions, as in the old

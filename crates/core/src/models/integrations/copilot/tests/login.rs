@@ -202,3 +202,21 @@ async fn an_account_that_cannot_be_saved_is_told() {
     bench.copilot = copilot.expect("a known address");
     assert_eq!(bench.sign_in().await.0, Err(LoginError::NotSaved(full)));
 }
+
+#[tokio::test]
+async fn it_knows_who_is_signed_in_to_this_github() {
+    let saved = |host: &str| json!({ "host": host, "account": "octocat" }).to_string();
+    let cases = [
+        (Ok(saved("github.com")), Some("octocat")),
+        (Ok(saved("mine.ghe.com")), None),
+        (Ok("not JSON".into()), None),
+        (Err(CredentialError::Missing(mine())), None),
+    ];
+    for (saved, expected) in cases {
+        let bench = bench("github.com", vec![]);
+        *locked(&bench.credentials.0) = saved;
+        let login = bench.copilot.login().expect("it can sign in");
+        let account = login.account(&mine()).await.expect("it can be read");
+        assert_eq!(account.as_deref(), expected);
+    }
+}

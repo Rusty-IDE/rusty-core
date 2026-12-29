@@ -10,7 +10,7 @@ use crate::{
     models::{
         text_in, DeviceLogin, Login, LoginError, LoginStep, TokenKind, Transport, WireRequest,
     },
-    protocol::{Clock, CredentialName, Credentials, ModelError, Secret},
+    protocol::{Clock, CredentialError, CredentialName, Credentials, ModelError, Secret},
 };
 
 /// What the app may do: only see who the user is. That is enough for the models.
@@ -81,5 +81,19 @@ impl Login for CopilotLogin {
         let stored = self.credentials.replace(credential, secret).await;
         stored.map_err(LoginError::NotSaved)?;
         Ok(account.into())
+    }
+
+    async fn account(
+        &self,
+        credential: &CredentialName,
+    ) -> Result<Option<String>, CredentialError> {
+        let saved = match self.credentials.get(credential).await {
+            Ok(saved) => saved,
+            Err(CredentialError::Missing(_) | CredentialError::SignInNeeded(_)) => return Ok(None),
+            Err(problem) => return Err(problem),
+        };
+        let saved = serde_json::from_str(saved.reveal()).unwrap_or_default();
+        let ours = self.tokens.ours(&saved);
+        Ok(ours.and_then(|saved| text_in(&saved["account"]).map(str::to_owned)))
     }
 }

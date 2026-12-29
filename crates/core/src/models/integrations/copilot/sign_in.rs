@@ -32,7 +32,7 @@ impl CopilotTokens {
     }
 
     /// `None` when the tokens belong to another GitHub.
-    fn ours<'a>(&self, saved: &'a Value) -> Option<&'a Value> {
+    pub fn ours<'a>(&self, saved: &'a Value) -> Option<&'a Value> {
         (saved["host"] == self.host.as_str()).then_some(saved)
     }
 }

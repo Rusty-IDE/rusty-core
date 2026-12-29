@@ -26,6 +26,11 @@ pub trait Login: Send + Sync {
         credential: &CredentialName,
         show: &(dyn Fn(LoginStep) + Send + Sync),
     ) -> Result<String, LoginError>;
+
+    /// The name of the account whose credential is saved under this name. `None` when nobody is signed in there. It does not
+    /// ask the provider, so the credential may no longer work.
+    async fn account(&self, credential: &CredentialName)
+        -> Result<Option<String>, CredentialError>;
 }
 
 /// What the user has to do.
