@@ -110,7 +110,7 @@ fn reached_by_x86(program: &Program, instruction: &X86) -> Option<u64> {
     let has_register = [instruction.memory_base(), instruction.memory_index()]
         .iter()
         .any(|register| *register != Register::None);
-    let memory = Some(instruction.memory_displacement64()).filter(|_| !has_register);
+    let memory = (!has_register).then(|| instruction.memory_displacement64());
     let mut numbers = (0..instruction.op_count()).filter_map(|place| {
         let is_number = matches!(
             instruction.op_kind(place),
@@ -132,7 +132,7 @@ fn arm<'a>(
 ) -> impl Iterator<Item = Instruction> + Send + 'a {
     let decoder = InstDecoder::default();
     let mut registers = HashMap::new();
-    let words = code.chunks_exact(4).zip((from..).step_by(4));
+    let words = code.as_chunks::<4>().0.iter().zip((from..).step_by(4));
     words.map(move |(bytes, address)| {
         if program.functions.binary_search(&address).is_ok() {
             registers.clear();
@@ -144,7 +144,7 @@ fn arm<'a>(
                 decoded: Decoded::Unknown,
             };
         };
-        let word = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+        let word = u32::from_le_bytes(*bytes);
         Instruction {
             address,
             reaches: reached_by_arm(word, &instruction, address, &mut registers),

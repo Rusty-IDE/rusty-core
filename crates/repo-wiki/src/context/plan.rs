@@ -438,32 +438,6 @@ impl<'a> ContextPlanner<'a> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn identifiers_are_matched_without_regard_to_case_or_separators() {
-        assert_eq!(stem_key("useViewData"), stem_key("use_view_data"));
-        assert_eq!(stem_key("use-view-data"), "useviewdata");
-        assert!(looks_like_identifier("useViewData"));
-        assert!(looks_like_identifier("view_data"));
-        assert!(
-            !looks_like_identifier("service"),
-            "a plain word is not an identifier"
-        );
-        assert!(!looks_like_identifier("Fix"));
-    }
-
-    #[test]
-    fn a_location_suffix_is_not_part_of_the_path() {
-        assert_eq!(strip_location("src/a.rs:42:7"), "src/a.rs");
-        assert_eq!(strip_location("src/a.rs#L12"), "src/a.rs");
-        assert_eq!(strip_location("src/a.rs"), "src/a.rs");
-        assert_eq!(strip_location("c:"), "c:");
-    }
-}
-
 /// The items chosen so far and the files they are anchored on.
 #[derive(Default)]
 struct Draft {
@@ -513,5 +487,31 @@ fn neighbour(file: &RootRelativePath, promoted: bool, reason: String) -> Context
         tier,
         signal,
         reason,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identifiers_are_matched_without_regard_to_case_or_separators() {
+        assert_eq!(stem_key("useViewData"), stem_key("use_view_data"));
+        assert_eq!(stem_key("use-view-data"), "useviewdata");
+        assert!(looks_like_identifier("useViewData"));
+        assert!(looks_like_identifier("view_data"));
+        assert!(
+            !looks_like_identifier("service"),
+            "a plain word is not an identifier"
+        );
+        assert!(!looks_like_identifier("Fix"));
+    }
+
+    #[test]
+    fn a_location_suffix_is_not_part_of_the_path() {
+        assert_eq!(strip_location("src/a.rs:42:7"), "src/a.rs");
+        assert_eq!(strip_location("src/a.rs#L12"), "src/a.rs");
+        assert_eq!(strip_location("src/a.rs"), "src/a.rs");
+        assert_eq!(strip_location("c:"), "c:");
     }
 }

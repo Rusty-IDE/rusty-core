@@ -26,8 +26,9 @@ const CALL_NEXT: u32 = 0x9400_0001;
 fn last_reaches(code: &[u32]) -> Option<u64> {
     let mut program = open_program(LINUX_ARM.to_vec(), None).expect("it is one");
     let place = program.section_at(START).expect("it is code").bytes.start;
-    for (word, bytes) in code.iter().zip(program.data[place..].chunks_exact_mut(4)) {
-        bytes.copy_from_slice(&word.to_le_bytes());
+    let words = program.data[place..].as_chunks_mut::<4>().0;
+    for (word, bytes) in code.iter().zip(words) {
+        *bytes = word.to_le_bytes();
     }
     let mut all = instructions(&program, START).expect("it is ARM");
     all.nth(code.len() - 1).expect("it is there").reaches

@@ -14,10 +14,8 @@ pub(super) fn reached(limits: &Limits, used: &Used, now: Timestamp) -> Option<Re
         format!("{most} tool calls")
     } else if let Some(most) = limits.time.filter(|most| time >= *most) {
         format!("{} minutes", most.as_secs().div_ceil(60))
-    } else if let Some(most) = limits.cost.filter(|most| cost >= *most) {
-        dollars(most)
     } else {
-        return None;
+        dollars(limits.cost.filter(|most| cost >= *most)?)
     };
     Some(Reason::new(format!("the limit of {reached} is reached")))
 }
