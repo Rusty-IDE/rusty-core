@@ -19,7 +19,7 @@ context a model gets.
    or touched, and widens along imports by task, then ranks (`ContextPlanner`).
 4. `written` builds guide pages (getting started, modules, concepts, flows, diagrams), grounded in
    the facts, ready for a model or a person to polish.
-5. `tests_of` maps source files to their tests.
+5. `tests_of` (from `rusty-repo-model`) maps source files to their tests.
 
 ## Key types and concepts
 
