@@ -14,10 +14,12 @@ use crate::{
 pub const SAVED: &str = ".rusty/checks.toml";
 
 /// The descriptions that come with the core.
+///
+/// The one of Cargo is not called `cargo.toml`: where upper and lower case are the same, Cargo takes it for a package.
 const OURS: &[&str] = &[
     include_str!("technologies/npm.toml"),
     include_str!("technologies/deno.toml"),
-    include_str!("technologies/cargo.toml"),
+    include_str!("technologies/rust.toml"),
     include_str!("technologies/maven.toml"),
     include_str!("technologies/gradle.toml"),
     include_str!("technologies/python.toml"),
