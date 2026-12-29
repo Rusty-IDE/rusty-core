@@ -55,7 +55,7 @@ tracing = "0.1"
 regex = "1"
 git2 = "0.22"
 rusqlite = { version = "0.41", features = ["bundled"] }
-html2text = "0.12"
+html2text = "0.17.5"
 libc = "0.2"
 ignore = "0.4"
 rustix = { version = "1", features = ["process"] }

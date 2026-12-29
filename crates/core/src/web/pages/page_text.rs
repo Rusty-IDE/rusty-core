@@ -17,7 +17,8 @@ pub fn page_text(page: &Page) -> Result<String, String> {
         return Err(format!("it is no text but {}", page.kind));
     }
     let text = if page.kind.contains("html") {
-        html2text::from_read(page.body.as_slice(), WIDTH)
+        let text = html2text::from_read(page.body.as_slice(), WIDTH);
+        text.map_err(|why| format!("it cannot be read: {why}"))?
     } else {
         String::from_utf8_lossy(&page.body).into_owned()
     };
