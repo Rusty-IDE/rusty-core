@@ -198,7 +198,7 @@ fn yaml_kind_by_location(path: &str, lower: &str) -> Option<InfraKind> {
 
 /// YAML families decided by the start of the file.
 fn yaml_kind_by_content(path: &str, text: &str) -> Option<InfraKind> {
-    let head = &text[..text.len().min(4096)];
+    let head: String = text.chars().take(4096).collect();
     if head.contains("AWSTemplateFormatVersion") || head.contains("Type: AWS::") {
         return Some(InfraKind::CloudFormation);
     }
@@ -221,4 +221,18 @@ fn shebang_kind(text: &str) -> Option<InfraKind> {
         .iter()
         .any(|s| first.ends_with(s))
         .then_some(InfraKind::Shell)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{classify, InfraKind};
+
+    #[test]
+    fn a_letter_of_several_bytes_can_be_where_the_look_inside_ends() {
+        let text = format!("apiVersion: v1\nkind: Pod\n#{}", "é".repeat(4096));
+        for shift in ["", " "] {
+            let text = format!("{text}{shift}").replacen('#', &format!("#{shift}"), 1);
+            assert_eq!(classify("pod.yaml", &text), Some(InfraKind::Kubernetes));
+        }
+    }
 }
