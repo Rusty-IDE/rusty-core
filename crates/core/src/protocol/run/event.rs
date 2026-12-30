@@ -72,6 +72,10 @@ pub enum RunEvent {
         call: CallId,
         /// What it did.
         facts: Vec<Fact>,
+        /// When it worked. The event itself may be saved later, because results are saved in the order asked. `None` in
+        /// runs from before this was saved.
+        #[serde(default)]
+        worked: Option<WorkTime>,
     },
     /// Tools asked the small model, such as for smart search.
     ToolsAskedModel {
@@ -123,6 +127,15 @@ impl RunEvent {
     pub fn is_last(&self) -> bool {
         matches!(self, Self::Finished(_) | Self::Rejected(_))
     }
+}
+
+/// When a tool worked. Waiting for the user's answer is part of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkTime {
+    /// When it began. Before that it may have waited for the calls before it.
+    pub from: Timestamp,
+    /// When it ended.
+    pub to: Timestamp,
 }
 
 /// Where an approval comes from.

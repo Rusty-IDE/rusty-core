@@ -238,6 +238,7 @@ fn what_is_left_is_counted_from_the_events() {
     let finished = RunEvent::ToolFinished {
         call: CallId("c1".into()),
         facts: Vec::new(),
+        worked: None,
     };
     let agent = RunEvent::AgentFinished {
         run: RunId(uuid::Uuid::nil()),

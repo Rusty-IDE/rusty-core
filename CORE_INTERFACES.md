@@ -135,6 +135,8 @@ What the IDE, the daemon, workflows and other apps use. Nothing else is public.
 - **All three hold the lease of the chat,** so they fail with `InUse` during a run. Undoing also waits for runs in other chats of
   this app, because those could take the files for changes of their own.
 - Dropping a `RunHandle` does not stop the run. Only `cancel` does.
+- **`ToolFinished` says when the tool really worked.** Results are saved in the order asked, so the time of the event can be that of a
+  slower call beside it.
 - **An event is saved first and shown then.** A slow reader may lose live events, never saved ones: it sees the gap in the
   numbers and reads the rest from the store. The last event arrives when the chat is free, so the next run can start at once.
 - **What tools do goes through three layers:** ask the user, keep the original, change the disk. `WorkspaceFolder` puts them

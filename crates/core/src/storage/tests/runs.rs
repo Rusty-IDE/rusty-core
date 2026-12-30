@@ -128,6 +128,7 @@ async fn two_runs(db: &Database, watch: &Watch) {
     let used = RunEvent::ToolFinished {
         call: CallId("a".into()),
         facts: vec![],
+        worked: None,
     };
     let asked = RunEvent::ToolsAskedModel { usage: usage() };
     let end = RunEvent::Finished(RunOutcome::Cancelled);

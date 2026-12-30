@@ -5,8 +5,8 @@ use futures::future::join_all;
 use super::ask_model::not_run;
 use crate::{
     protocol::{
-        CallDecision, CallOrder, Entry, LiveEvent, Reason, RunEvent, RunOutcome, RunScope,
-        ToolCallRequest, ToolOutcome, ToolProblem, ToolRunner,
+        CallDecision, CallOrder, Clock, Entry, LiveEvent, Reason, RunEvent, RunOutcome, RunScope,
+        ToolCallRequest, ToolOutcome, ToolProblem, ToolRunner, WorkTime,
     },
     run::{
         next::{Next, NotSaved},
@@ -56,10 +56,10 @@ pub(in crate::run) async fn run_tools(
         let outcomes = join_all(
             group
                 .iter()
-                .map(|call| outcome_of(call, tools.as_ref(), scope)),
+                .map(|call| timed(call, tools.as_ref(), parts.clock.as_ref(), scope)),
         );
-        for ((request, _), outcome) in group.iter().zip(outcomes.await) {
-            save_result(request, outcome, state, parts, scope).await?;
+        for ((request, _), result) in group.iter().zip(outcomes.await) {
+            save_result(request, result, state, parts, scope).await?;
         }
         save_side_work(state, parts, scope).await?;
     }
@@ -93,6 +93,19 @@ fn together((_, one): &Decided, (_, next): &Decided, tools: &dyn ToolRunner) -> 
         CallDecision::Refuse(_) => true,
     };
     may(one) && may(next)
+}
+
+/// The outcome of a call, and when it worked.
+async fn timed(
+    call: &Decided,
+    tools: &dyn ToolRunner,
+    clock: &dyn Clock,
+    scope: &RunScope,
+) -> (ToolOutcome, WorkTime) {
+    let from = clock.now();
+    let outcome = outcome_of(call, tools, scope).await;
+    let to = clock.now();
+    (outcome, WorkTime { from, to })
 }
 
 async fn outcome_of(
@@ -132,7 +145,7 @@ async fn save_side_work(
 
 async fn save_result(
     request: &ToolCallRequest,
-    outcome: ToolOutcome,
+    (outcome, worked): (ToolOutcome, WorkTime),
     state: &mut RunState,
     parts: &mut Parts,
     scope: &RunScope,
@@ -143,6 +156,7 @@ async fn save_result(
     let finished = RunEvent::ToolFinished {
         call: request.call.clone(),
         facts: outcome.facts().to_vec(),
+        worked: Some(worked),
     };
     let entry = Entry::ToolResult {
         call: request.call.clone(),

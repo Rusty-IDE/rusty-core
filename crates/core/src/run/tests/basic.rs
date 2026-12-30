@@ -1,6 +1,8 @@
 //! From a request to an answer.
 
-use super::support::{bench, calls, changed, done_with, ends_with, says, Seen};
+use std::time::Duration;
+
+use super::support::{bench, calls, changed, done, done_with, ends_with, says, Seen};
 use crate::{
     protocol::{ContextError, Effort, Reason, RunEvent, RunOutcome, StopReason, StoreError, Usage},
     run::RunEnd,
@@ -84,6 +86,28 @@ async fn reads_run_together_and_the_rest_alone_in_order() {
         "c5: use another tool",
     ];
     assert_eq!(seen.told()[1..6], results);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_event_says_when_a_tool_really_worked() {
+    let mut bench = bench();
+    let clock = bench.clock.clone();
+    bench.work = Box::new(move |_, _| {
+        clock.forward(Duration::from_secs(5));
+        done("worked")
+    });
+    let seen = bench
+        .run(vec![calls(&["edit", "run"]), says("Done.")])
+        .await;
+    let mut times = Vec::new();
+    for event in &seen.events {
+        if let RunEvent::ToolFinished { worked, .. } = event {
+            let worked = worked.expect("it is always known now");
+            times.push((worked.from.timestamp(), worked.to.timestamp()));
+        }
+    }
+    // The second one waited for the first.
+    assert_eq!(times, [(0, 5), (5, 10)]);
 }
 
 #[tokio::test(start_paused = true)]

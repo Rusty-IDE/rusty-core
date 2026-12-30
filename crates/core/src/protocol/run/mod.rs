@@ -9,6 +9,7 @@ mod run_settings;
 pub use check::{CheckReport, CheckResult};
 pub use event::{
     ApprovalSource, LiveEvent, RunEvent, RunOutcome, SavedEvent, Sequence, Update, WaitingFor,
+    WorkTime,
 };
 pub use event_store::{EventStore, RunSummary, StoreError};
 pub use run_pass::{McpRule, McpTools, Rejection, Ruling, RunPass, ToolRule};
