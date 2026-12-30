@@ -11,9 +11,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     change_all::{change_all, check},
-    file_source::FileSource,
+    file_source::{find_in, FileSource},
     walk::{walk, Selection},
-    ChangeRefused, FileChange, FileError, ListEntry,
+    ChangeRefused, FileChange, FileError, ListEntry, SearchQuery, SearchResult,
 };
 use crate::protocol::{Fact, WorkspacePath};
 
@@ -34,6 +34,23 @@ impl DiskFiles {
             workspace: workspace.canonicalize().map_err(file_error)?,
             changing: Arc::default(),
         })
+    }
+
+    /// All files and folders that tools see too, for the app to show. It waits for the disk.
+    pub fn all(&self, cancel: &CancellationToken) -> Result<BTreeSet<ListEntry>, FileError> {
+        self.entries(
+            &Selection::new(&WorkspacePath::default(), None, &[])?,
+            cancel,
+        )
+    }
+
+    /// The same search as that of the tools, for the app. It waits for the disk.
+    pub fn find(
+        &self,
+        query: &SearchQuery,
+        cancel: &CancellationToken,
+    ) -> Result<SearchResult, FileError> {
+        find_in(self, query, cancel)
     }
 
     /// The full path of the workspace.

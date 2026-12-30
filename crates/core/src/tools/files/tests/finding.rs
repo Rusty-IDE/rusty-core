@@ -1,5 +1,7 @@
 //! Reading, listing and searching.
 
+use tokio_util::sync::CancellationToken;
+
 use super::project::{everywhere, names, owned, places, text_of};
 use crate::{
     test_support::{path, project, put, run_scope},
@@ -209,4 +211,20 @@ async fn a_listing_says_how_much_it_leaves_out() {
         .await
         .expect("the folder can be listed");
     assert_eq!((listing.entries.len(), listing.left_out), (2, 1));
+}
+
+/// The app uses the search of the tools, without a run.
+#[tokio::test]
+async fn the_app_finds_what_the_tools_find() {
+    let (_folder, files) = project(&[("src/a.rs", "One one"), ("target/b.rs", "one")]);
+    let cancel = CancellationToken::new();
+    let all = files.all(&cancel).expect("the folder is ours");
+    let all: Vec<_> = all.iter().map(|entry| entry.path.as_str()).collect();
+    assert_eq!(all, ["src", "src/a.rs"]);
+    let text = everywhere(SearchFor::Text("ONE".into()));
+    let exact = everywhere(SearchFor::Pattern("(?-i)ONE".into()));
+    let count = |query: SearchQuery| files.find(&query, &cancel).map(|found| found.hits.len());
+    assert_eq!((count(text), count(exact)), (Ok(1), Ok(0)));
+    cancel.cancel();
+    assert_eq!(files.all(&cancel), Err(FileError::Cancelled));
 }

@@ -17,6 +17,24 @@ const LARGEST: u64 = 10 * 1024 * 1024;
 /// The largest file a search looks into, in bytes. Larger ones are data or generated.
 const LARGEST_TO_SEARCH: u64 = 2 * 1024 * 1024;
 
+/// Every line that the query wants. It may wait for the disk for long.
+pub(super) fn find_in(
+    source: &impl FileSource,
+    query: &SearchQuery,
+    cancel: &CancellationToken,
+) -> Result<SearchResult, FileError> {
+    let selection = Selection::new(&query.folder, None, &query.only)?;
+    let entries = source.entries(&selection, cancel)?;
+    let files = entries
+        .into_iter()
+        .filter(|entry| entry.kind == EntryKind::File);
+    let texts = files.filter_map(|file| {
+        let text = source.text(&file.path, LARGEST_TO_SEARCH).ok()?;
+        Some((file.path, text))
+    });
+    find_lines(texts, query, cancel)
+}
+
 /// One kind of files. These functions may wait for the disk. Clones share the same files.
 pub trait FileSource: Clone + Send + Sync + 'static {
     /// What is in a file of at most `largest` bytes.
@@ -66,19 +84,7 @@ impl<S: FileSource> Files for S {
         scope: &RunScope,
     ) -> Result<SearchResult, FileError> {
         let (source, cancel, query) = (self.clone(), scope.cancel.clone(), query.clone());
-        let selection = Selection::new(&query.folder, None, &query.only)?;
-        on_its_own_thread(move || {
-            let entries = source.entries(&selection, &cancel)?;
-            let files = entries
-                .into_iter()
-                .filter(|entry| entry.kind == EntryKind::File);
-            let texts = files.filter_map(|file| {
-                let text = source.text(&file.path, LARGEST_TO_SEARCH).ok()?;
-                Some((file.path, text))
-            });
-            find_lines(texts, &query, &cancel)
-        })
-        .await
+        on_its_own_thread(move || find_in(&source, &query, &cancel)).await
     }
 }
 
