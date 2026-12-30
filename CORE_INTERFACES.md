@@ -410,7 +410,7 @@ Code: [`protocol/tools/tool.rs`](crates/core/src/protocol/tools/tool.rs), [`prot
 - **IDE tools come in as a `ToolSource` and move one at a time:** files and commands, then checks and
   `apply_changes`, then the rest. Until a tool has moved, it uses the IDE's own files, commands and approvals.
 - **What the app knows about the project comes in through `ProjectAnalysis`,** with one method for each of `repo_context`,
-  `repo_impact` and `repo_health`, and one for the check. It returns text, not data, because only the model reads it. The core limits its length.
+  `blast_radius` and `repo_health`, and one for the check. It returns text, not data, because only the model reads it. The core limits its length.
 - **`CoreBuilder::analysis` gives runs both:** the three tools and the finish check `code_not_worse`. The check is made for
   each run, because it needs the changes of that run. `made_worse` gets both texts of each file, so it works for drafts.
 - **`repo_health` has two questions:** `health` says what lowers the score of a file, and with `at_least` it asks `reached`,

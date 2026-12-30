@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 
 use super::{
-    repo_tools::{Asking, RepoContext, RepoHealth, RepoImpact, LONGEST_ANSWER},
+    repo_tools::{Asking, BlastRadius, RepoContext, RepoHealth, LONGEST_ANSWER},
     AnalysisProblem, ProjectAnalysis,
 };
 use crate::{
@@ -50,8 +50,12 @@ impl ProjectAnalysis for Repeating {
         self.answer("context", paths).await
     }
 
-    async fn impact(&self, paths: &[WorkspacePath]) -> Result<String, AnalysisProblem> {
-        self.answer("impact", paths).await
+    async fn blast_radius(
+        &self,
+        paths: &[WorkspacePath],
+        names: &[String],
+    ) -> Result<String, AnalysisProblem> {
+        self.answer(&format!("radius of {names:?}"), paths).await
     }
 
     async fn health(&self, paths: &[WorkspacePath]) -> Result<String, AnalysisProblem> {
@@ -81,7 +85,7 @@ fn tools(analysis: Repeating) -> [Box<dyn Tool>; 3] {
 fn tools_of(asking: Asking) -> [Box<dyn Tool>; 3] {
     [
         Box::new(Typed::new(RepoContext(asking.clone()))),
-        Box::new(Typed::new(RepoImpact(asking.clone()))),
+        Box::new(Typed::new(BlastRadius(asking.clone()))),
         Box::new(Typed::new(RepoHealth(asking))),
     ]
 }
@@ -114,7 +118,7 @@ async fn each_tool_asks_its_own_question() {
     }
     let expected = [
         "repo_context context: src/a.rs, docs",
-        "repo_impact impact: src/a.rs, docs",
+        "blast_radius radius of []: src/a.rs, docs",
         "repo_health health: src/a.rs, docs",
     ];
     assert_eq!(said, expected);
@@ -122,7 +126,7 @@ async fn each_tool_asks_its_own_question() {
 
 #[tokio::test]
 async fn without_paths_it_is_about_the_whole_project_but_a_change_must_be_named() {
-    let [context, impact, health] = tools(Repeating::Question);
+    let [context, radius, health] = tools(Repeating::Question);
     let scope = run_scope();
     assert_eq!(
         done(call(context.as_ref(), json!({}), &scope).await),
@@ -133,13 +137,21 @@ async fn without_paths_it_is_about_the_whole_project_but_a_change_must_be_named(
         "health: "
     );
     for arguments in [json!({}), json!({ "paths": [] })] {
-        let outcome = call(impact.as_ref(), arguments, &scope).await;
+        let outcome = call(radius.as_ref(), arguments, &scope).await;
         let ToolOutcome::Failed { problem, text, .. } = outcome else {
             panic!("it must be refused: {outcome:?}");
         };
         assert_eq!(problem, ToolProblem::BadArguments);
         assert!(text.contains("paths"), "{text}");
     }
+}
+
+#[tokio::test]
+async fn a_change_can_name_what_is_different_in_the_files() {
+    let [_, radius, _] = tools(Repeating::Question);
+    let asked = json!({ "paths": ["a.rs"], "names": ["price"] });
+    let text = done(call(radius.as_ref(), asked, &run_scope()).await);
+    assert_eq!(text, "radius of [\"price\"]: a.rs");
 }
 
 #[tokio::test]

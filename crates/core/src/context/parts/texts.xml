@@ -27,8 +27,9 @@
   <part name="project">
     Knowing the project:
     - To get to know a project or a folder, ask repo_context first. Then read the files that matter.
-    - Before you change a file, ask repo_context about it. Before you move, rename or delete something, or change what
-      others use, ask repo_impact.
+    - Before you change code that exists, ask blast_radius what the change reaches: name the files, and the functions, types
+      or fields that will be different. Plan for every place it lists, and run the tests it names. Only a change that
+      nothing else can notice needs no question, such as a new file or a comment.
     - After changing code, ask repo_health about those files, and improve what you made worse.
     - They know how code is connected, but not every use. Also search for names in settings, texts and documents.
   </part>

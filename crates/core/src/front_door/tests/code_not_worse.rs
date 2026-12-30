@@ -27,7 +27,11 @@ impl ProjectAnalysis for NoTwo {
         Ok(String::new())
     }
 
-    async fn impact(&self, _: &[WorkspacePath]) -> Result<String, AnalysisProblem> {
+    async fn blast_radius(
+        &self,
+        _: &[WorkspacePath],
+        _: &[String],
+    ) -> Result<String, AnalysisProblem> {
         Ok(String::new())
     }
 

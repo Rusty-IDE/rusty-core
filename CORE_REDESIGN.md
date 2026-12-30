@@ -962,7 +962,7 @@ the goal cannot be changed. The IDE saves none of this: it asks the core.
 | Tool | Question | Answer |
 |---|---|---|
 | `repo_context` | What is this, and is it risky to touch? | What a file, folder or the project defines and uses, who uses it, routes, tests, history, how good the code is |
-| `repo_impact` | What can break? | The files that depend on it, the routes it reaches, what is usually changed with it, the tests to run |
+| `blast_radius` | How far does a change reach? | The files that depend on it, every line that uses a name, the routes it reaches, what is usually changed with it, the tests to run |
 | `repo_health` | Is it better or worse now? | The score now and at the last commit, what lowers it, what was solved, how to improve |
 
 One function is read with `read_file` and its `name`.

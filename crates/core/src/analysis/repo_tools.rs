@@ -34,7 +34,7 @@ pub(super) struct Asking {
 pub(super) struct RepoContext(pub Asking);
 
 /// What can break?
-pub(super) struct RepoImpact(pub Asking);
+pub(super) struct BlastRadius(pub Asking);
 
 /// Is it better or worse now?
 pub(super) struct RepoHealth(pub Asking);
@@ -48,12 +48,16 @@ pub(super) struct ContextArguments {
     paths: Vec<WorkspacePath>,
 }
 
-/// What changes.
+/// What will change.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub(super) struct ImpactArguments {
+pub(super) struct RadiusArguments {
     /// Every file or folder that you will change, move or delete, or have changed.
     paths: Vec<WorkspacePath>,
+    /// Names in these files that will behave differently, be renamed or go away, such as `parse_order`. Every line that
+    /// uses them is listed.
+    #[serde(default)]
+    names: Vec<String>,
 }
 
 /// What to measure.
@@ -87,23 +91,30 @@ impl TypedTool for RepoContext {
 }
 
 #[async_trait]
-impl TypedTool for RepoImpact {
-    type Arguments = ImpactArguments;
+impl TypedTool for BlastRadius {
+    type Arguments = RadiusArguments;
 
     fn about(&self) -> ToolAbout {
-        let description = "Tells what a change can break: the files that depend on these, directly and through others, the \
-                           routes and commands it reaches, files that usually change together with them, and the tests to \
-                           run. Use it before you move, rename or delete something or change what others use, and after a \
+        let description = "Tells how far a change reaches, before you make it: the files that depend on these, directly and \
+                           through others, the routes and commands it reaches, files that usually change together with \
+                           them, and the tests to run. With names, also every line that uses these functions, types or \
+                           fields. Use it before you change code that something else may use, and again after a large \
                            change to see what you forgot. Name everything that changes in one call.";
-        about("repo_impact", description)
+        ToolAbout {
+            old_names: vec![ToolName("repo_impact".into())],
+            ..about("blast_radius", description)
+        }
     }
 
-    async fn run(&self, arguments: ImpactArguments, scope: &RunScope) -> ToolOutcome {
+    async fn run(&self, arguments: RadiusArguments, scope: &RunScope) -> ToolOutcome {
         if arguments.paths.is_empty() {
             let text = "Name at least one file or folder in paths.";
             return failed(ToolProblem::BadArguments, text.into());
         }
-        let answer = self.0.analysis.impact(&arguments.paths);
+        let answer = self
+            .0
+            .analysis
+            .blast_radius(&arguments.paths, &arguments.names);
         self.0.outcome(answer, scope).await
     }
 }

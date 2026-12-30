@@ -17,8 +17,13 @@ pub trait ProjectAnalysis: Send + Sync {
     /// project.
     async fn context(&self, paths: &[WorkspacePath]) -> Result<String, AnalysisProblem>;
 
-    /// What a change of these files and folders can break, and which tests to run. There is at least one.
-    async fn impact(&self, paths: &[WorkspacePath]) -> Result<String, AnalysisProblem>;
+    /// What a change of these files and folders can break, and which tests to run. There is at least one. With names of
+    /// functions, types or fields in them: also where these are used.
+    async fn blast_radius(
+        &self,
+        paths: &[WorkspacePath],
+        names: &[String],
+    ) -> Result<String, AnalysisProblem>;
 
     /// How good the code of these files is now, and how good it was before. Without paths: what to improve first in the
     /// whole project.
