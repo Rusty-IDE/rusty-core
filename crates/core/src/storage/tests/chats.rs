@@ -13,7 +13,9 @@ use crate::{
             AppSettings, ChatKind, ConversationStore, OldChat, OldEntry, Pin, StoredConversation,
         },
     },
-    protocol::{ConversationId, EntryNumber, StoreError, Timestamp},
+    protocol::{
+        ConversationId, Entry, EntryNumber, MessagePart, StoreError, Timestamp, UserMessage,
+    },
     test_support::Watch,
 };
 
@@ -136,4 +138,17 @@ async fn an_old_chat_is_taken_over_once() {
     );
     assert_eq!(loaded.pinned, [EntryNumber(2)]);
     assert_eq!(loaded.app_settings, Some(AppSettings(json!(1))));
+}
+
+#[tokio::test]
+async fn only_the_first_part_of_a_message_is_the_title() {
+    let (db, _watch) = Watch::database();
+    db.begin(CHAT, ChatKind::User).await.expect("it works");
+    let parts = ["fix it", "(in the file a.rs)"].map(|text| MessagePart::Text(text.into()));
+    let message = Entry::User(UserMessage {
+        parts: parts.to_vec(),
+    });
+    let added = db.add(CHAT, None, RUN, vec![message]).await;
+    added.expect("it works");
+    assert_eq!(db.list().await.expect("it works")[0].title, "fix it");
 }

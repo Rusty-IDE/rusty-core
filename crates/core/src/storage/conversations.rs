@@ -219,13 +219,13 @@ fn insert(
     Ok(())
 }
 
-/// The title a message would give its chat. `None` when it is not a message of the user.
+/// The title a message would give its chat: its first part, because an app can add more, such as where the user is. `None` when it is
+/// not a message of the user.
 fn title_in(entry: &Entry) -> Option<String> {
     let Entry::User(message) = entry else {
         return None;
     };
-    let texts = message.parts.iter();
-    let text: String = texts.map(|MessagePart::Text(text)| text.as_str()).collect();
+    let MessagePart::Text(text) = message.parts.first()?;
     Some(text.chars().take(TITLE).collect())
 }
 
