@@ -38,12 +38,13 @@ mod typed_tool;
 mod workspace;
 mod wrong_names;
 
+pub(crate) use built_in::quote_parts;
 pub use built_in::{BuiltInTools, KeptOutputs};
 pub use calls::*;
 pub use commands::*;
 pub use files::*;
 pub use jobs::BackgroundJobs;
-pub use tool_environment::{ToolEnvironment, WorkflowWork};
+pub use tool_environment::{SmallModel, ToolEnvironment, WorkflowWork};
 pub use tool_source::{ToolSource, ToolSourceError};
 pub use typed_tool::{ToolAbout, Typed, TypedTool};
 pub use workspace::{Workspace, WorkspaceError, WorkspaceFolder};

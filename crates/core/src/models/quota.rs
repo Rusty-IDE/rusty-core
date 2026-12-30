@@ -27,12 +27,20 @@ pub struct Quota {
 }
 
 /// One limit of a subscription, such as the requests of a month.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct QuotaLimit {
     /// What it limits, for people.
     pub label: String,
     /// How much is used, from 0 to 100, or more when extra use is allowed.
     pub used_percent: Option<f64>,
+    /// How much is left of it, in what the provider counts, such as requests.
+    pub left: Option<f64>,
+    /// How much there is of it in all.
+    pub total: Option<f64>,
+    /// How much was used beyond it. `None` when the provider does not allow that, or does not tell.
+    pub extra_used: Option<f64>,
+    /// Whether it never ends. The other numbers say nothing then.
+    pub is_unlimited: bool,
     /// When it starts again.
     pub resets_at: Option<Timestamp>,
 }

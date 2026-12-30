@@ -22,10 +22,10 @@ use crate::{
         Approver, AskUser, AutoChoice, CheckName, CredentialError, Entry, Model, ModelChoice,
         ModelRef, Reason, RunScope, Skill, SkillName, SubAgents, Tool,
     },
-    recipe::Recipe,
+    recipe::{Recipe, SmartTools},
     run::FinishCheck,
     skills::FoundSkills,
-    tools::{ToolEnvironment, WorkflowWork, Workspace},
+    tools::{SmallModel, ToolEnvironment, WorkflowWork, Workspace},
 };
 
 /// What was found for a request.
@@ -71,7 +71,6 @@ pub(super) async fn gather(
         missing: Vec::new(),
         parent,
     };
-    let workflow = available.workflow.clone().ok().flatten();
     let sub_agents = StartedAgents::of_run(recipe, &workspace, connections, core);
     let environment = ToolEnvironment {
         user: user(connections, core),
@@ -80,10 +79,11 @@ pub(super) async fn gather(
         outputs: core.outputs.clone(),
         jobs: connections.jobs.clone(),
         small_model: small_model(recipe, &available, connections, core)?,
+        used: connections.used_by_tools.clone(),
         chosen_skill: chosen_skill(&available),
         skills: skills.clone(),
         ways,
-        workflow: workflow.map(|open| WorkflowWork { open, approver }),
+        workflow: workflow_work(&available, approver),
     };
     Ok(Gathered {
         tools: tools(&environment, &connections.scope, core, &mut available).await,
@@ -94,6 +94,11 @@ pub(super) async fn gather(
         skills,
         sub_agents,
     })
+}
+
+fn workflow_work(available: &Available, approver: Arc<dyn Approver>) -> Option<WorkflowWork> {
+    let open = available.workflow.clone().ok().flatten();
+    open.map(|open| WorkflowWork { open, approver })
 }
 
 /// Told before the user's message. It can be both, such as giving up a workflow to set a goal.
@@ -226,11 +231,16 @@ fn small_model(
     available: &Available,
     connections: &Connections,
     core: &CoreParts,
-) -> Result<Option<Arc<dyn Model>>, StartError> {
+) -> Result<SmallModel, StartError> {
     let Some(model) = usable_small_model(recipe, available) else {
-        return Ok(None);
+        return Ok(SmallModel::default());
     };
     let model = create_model(&model, available, recipe.secrets, core)?;
     let meter = connections.used_by_tools.clone();
-    Ok(Some(Arc::new(Counted::new(model, meter))))
+    let model: Arc<dyn Model> = Arc::new(Counted::new(model, meter));
+    let SmartTools { reading, searching } = recipe.smart_tools;
+    Ok(SmallModel {
+        reading: reading.then(|| model.clone()),
+        searching: searching.then_some(model),
+    })
 }

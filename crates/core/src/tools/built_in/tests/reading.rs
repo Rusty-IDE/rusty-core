@@ -143,7 +143,7 @@ async fn without_help_of_a_model_the_words_of_the_request_decide() {
         let (text, facts) = done(call(&tools, "read_file", arguments).await);
         assert_eq!(parts(&facts), [part(1, 300)]);
         assert!(
-            text.contains("No word of the request is in the file"),
+            text.contains("No word of the request is in the text"),
             "{text}"
         );
     }

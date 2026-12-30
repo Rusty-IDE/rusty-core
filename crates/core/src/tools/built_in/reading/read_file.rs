@@ -9,7 +9,7 @@ use serde::Deserialize;
 use super::{
     line_range::{fit, Fitted, LineRange},
     named_code::lines_of,
-    smart_read::{ask_for_lines, lines_with_words, MOST_CHOSEN},
+    parts_about::{choose_by_words, choose_parts, first_lines, quoted, Choice, WHOLE},
 };
 use crate::{
     protocol::{
@@ -21,9 +21,6 @@ use crate::{
         FileContent, Files, ToolAbout, TypedTool,
     },
 };
-
-/// A file with at most this many lines comes back whole. Choosing lines of a short file saves little.
-const WHOLE: usize = 300;
 
 /// The most lines when exact lines are asked for.
 const MOST_ASKED_FOR: usize = 2_000;
@@ -50,13 +47,6 @@ pub struct ReadArguments {
     end_line: Option<usize>,
 }
 
-/// Which lines to show.
-struct Choice {
-    lines: Fitted,
-    /// What the model should know about them.
-    note: Option<String>,
-}
-
 impl ReadFile {
     /// Reads these files. The small model chooses the lines of long ones.
     pub fn new(files: Arc<dyn Files>, small_model: Option<Arc<dyn Model>>) -> Self {
@@ -79,7 +69,10 @@ impl ReadFile {
             return Choice::plain(first_lines(total));
         }
         match &arguments.request {
-            Some(request) => self.choose_for(request, &arguments.path, lines, scope).await,
+            Some(request) => {
+                let (model, path) = (self.small_model.as_ref(), arguments.path.as_str());
+                with_hint(choose_parts(model, path, request, lines, scope).await)
+            }
             None => Choice {
                 lines: first_lines(total),
                 note: Some(
@@ -88,24 +81,6 @@ impl ReadFile {
                 ),
             },
         }
-    }
-
-    /// The lines of a long file that a request is about.
-    async fn choose_for(
-        &self,
-        request: &str,
-        path: &WorkspacePath,
-        lines: &[&str],
-        scope: &RunScope,
-    ) -> Choice {
-        let mut problem = String::new();
-        if let Some(model) = &self.small_model {
-            match ask_for_lines(model.as_ref(), path, request, lines, scope).await {
-                Ok(chosen) => return Choice::plain(fit(chosen, lines.len(), MOST_CHOSEN)),
-                Err(why) => problem = format!("The small model did not help: {why}. "),
-            }
-        }
-        choose_by_words(request, lines, &problem)
     }
 }
 
@@ -118,36 +93,17 @@ fn choose_by_name(name: &str, path: &WorkspacePath, lines: &[&str]) -> Choice {
             lines: first_lines(total),
             note: Some(format!("{why} This is the whole file.")),
         },
-        Err(why) => choose_by_words(name, lines, &format!("{why} ")),
+        Err(why) => with_hint(choose_by_words(name, lines, &format!("{why} "))),
     }
 }
 
-/// The lines around the words of a request, or the first ones. `problem` says why there is nothing better.
-fn choose_by_words(request: &str, lines: &[&str], problem: &str) -> Choice {
-    let total = lines.len();
-    let around = fit(lines_with_words(request, lines), total, WHOLE);
-    let (lines, what) = if around.shown.is_empty() {
-        let what = "No word of the request is in the file, so these are the first lines.";
-        (first_lines(total), what)
-    } else {
-        (around, "These lines have words of the request.")
-    };
+/// Tells how to read other lines, when the model has to know something about these.
+fn with_hint(choice: Choice) -> Choice {
+    let hint = |note| format!("{note} Give start_line and end_line for others.");
     Choice {
-        lines,
-        note: Some(format!(
-            "{problem}{what} Give start_line and end_line for others."
-        )),
+        note: choice.note.map(hint),
+        ..choice
     }
-}
-
-impl Choice {
-    fn plain(lines: Fitted) -> Self {
-        Self { lines, note: None }
-    }
-}
-
-fn first_lines(total: usize) -> Fitted {
-    fit(vec![LineRange { from: 1, to: total }], total, WHOLE)
 }
 
 #[async_trait]
@@ -204,14 +160,7 @@ fn show(path: &WorkspacePath, content: &FileContent, lines: &[&str], choice: &Ch
         lines.len(),
         short(&content.version)
     )];
-    for range in &choice.lines.shown {
-        text.push(format!("[lines {}-{}]", range.from, range.to));
-        text.extend(
-            lines[range.from - 1..range.to]
-                .iter()
-                .map(|line| (*line).into()),
-        );
-    }
+    text.extend(quoted(&choice.lines.shown, lines));
     if !choice.lines.left_out.is_empty() {
         let left_out = choice.lines.left_out.iter();
         let ranges: Vec<_> = left_out

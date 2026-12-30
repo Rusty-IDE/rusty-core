@@ -6,8 +6,8 @@ use super::Jev;
 use crate::{
     models::Http,
     protocol::{
-        Cost, CredentialName, IntegrationName, Level, ModelName, ModelRef, NotRated, Rating,
-        WorkRater, WorkToRate,
+        Cost, CredentialName, Decider as _, IntegrationName, Level, ModelName, ModelRef, NotRated,
+        PossibleWay, Rating, ToDecide, WorkRater, WorkToRate,
     },
     test_support::fake_provider::{locked, status, FakeCredentials, FakeProvider},
 };
@@ -39,7 +39,7 @@ async fn rated(answer: Value) -> Result<Rating, NotRated> {
 fn answer(confidence: f64, probabilities: Value) -> Value {
     let level =
         json!({ "type": "score", "confidence": confidence, "probabilities": probabilities });
-    json!({ "answers": { "level": level }, "usage": { "cost": 0.000_12 } })
+    json!({ "answers": { "question": level }, "usage": { "cost": 0.000_12 } })
 }
 
 #[tokio::test]
@@ -81,7 +81,7 @@ async fn it_is_asked_with_the_key_and_without_the_users_models() {
     let state = body["state"].as_str().expect("a text");
     assert!(state.contains("Earlier in the chat:\nUser: plan it"));
     assert_eq!(state.matches('x').count(), 16_000);
-    let criteria = body["questions"]["level"]["criteria"].as_array();
+    let criteria = body["questions"]["question"]["criteria"].as_array();
     let first = |level: &Value| {
         level
             .as_str()
@@ -94,6 +94,39 @@ async fn it_is_asked_with_the_key_and_without_the_users_models() {
         *signed,
         [("authorization".to_owned(), "Bearer key".to_owned())]
     );
+}
+
+#[tokio::test]
+async fn it_picks_one_of_the_ways_or_wants_more_facts() {
+    let what = ToDecide {
+        question: "What is wrong?".into(),
+        known: "Facts".into(),
+        ways: ["test", "code"].map(way).into(),
+    };
+    for (choice, needs_facts) in [("code", false), ("need_more_facts", true)] {
+        let probabilities = json!({ "code": 0.8, "need_more_facts": 0.2 });
+        let question = json!({ "type": "choice", "choice": choice, "confidence": 0.7, "probabilities": probabilities });
+        let answer = json!({ "answers": { "question": question } });
+        let provider = Arc::new(FakeProvider::giving(vec![Ok(answer)]));
+        let jev = Jev::new(provider.clone(), Arc::new(FakeCredentials::holding("key")));
+        let decision = jev.decide(&what, &jev_model()).await;
+        let decision = decision.expect("it decides");
+        assert_eq!(decision.likely, [0, 80]);
+        assert_eq!(
+            (decision.certainty, decision.needs_facts),
+            (70, needs_facts)
+        );
+        let criteria = &provider.body(0)["questions"]["question"]["criteria"];
+        assert_eq!(criteria["code"], "It is the code.");
+        assert!(criteria["need_more_facts"].is_string());
+    }
+}
+
+fn way(name: &str) -> PossibleWay {
+    PossibleWay {
+        name: name.into(),
+        right_when: format!("It is the {name}."),
+    }
 }
 
 /// Shows how JEV rates a few requests: `OPENROUTER_API_KEY=… cargo test -p rusty-core --lib real_jev -- --ignored --nocapture`.

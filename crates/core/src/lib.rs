@@ -24,6 +24,7 @@
 
 pub mod analysis;
 pub mod context;
+pub mod deciding;
 pub mod front_door;
 pub mod gate;
 pub mod goals;

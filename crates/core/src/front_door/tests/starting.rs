@@ -3,7 +3,6 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use serde_json::json;
 use tokio::sync::Notify;
 use uuid::Uuid;
 
@@ -14,7 +13,7 @@ use crate::{
     front_door::{CoreBuilder, StartError, Stores},
     protocol::{
         CheckName, CheckResult, Cost, CredentialError, EventStore, HistoryItem, Limits,
-        ModelChoice, RunEvent, RunId, RunOutcome, RunScope, Sequence, SkillName, Tool, Usage,
+        ModelChoice, RunEvent, RunId, RunOutcome, RunScope, Sequence, SkillName, Tool,
     },
     run::{FinishCheck, WorkDone},
     session::{LeaseStore, LEASE_TIME},
@@ -155,38 +154,6 @@ async fn a_key_in_a_message_does_not_reach_the_model() {
         history.contains("use ") && !history.contains(&key),
         "{history}"
     );
-}
-
-#[tokio::test]
-async fn the_small_model_writes_the_summary() {
-    let long: &'static str = Box::leak("word ".repeat(15_000).into_boxed_str());
-    let turns = (0..12).map(|_| Turn::Say(long)).collect();
-    let bench = bench(turns);
-    for _ in 0..6 {
-        bench
-            .run(request("more").small_model(named("test", "small")))
-            .await;
-    }
-    let asked = bench.script.asked.lock().expect("no crash holds it");
-    assert!(asked.contains(&"small".into()), "{asked:?}");
-}
-
-#[tokio::test]
-async fn what_tools_ask_the_small_model_counts() {
-    let search = json!({ "request": "where one is" });
-    let bench = bench(vec![
-        Turn::Call("search_codebase", search),
-        Turn::Say(r#"{ "queries": [{ "pattern": "one" }] }"#),
-        Turn::Say("in a.txt"),
-    ]);
-    let small = named("test", "small");
-    let events = bench.run(request("find it").small_model(small)).await;
-    let usage = Usage {
-        cost: Some(Cost(5)),
-        ..Usage::default()
-    };
-    assert!(events.contains(&RunEvent::ToolsAskedModel { usage }));
-    assert_eq!(bench.saved::<i64>("cost_millionths"), 5);
 }
 
 /// Never passes, so a run that has it goes on.

@@ -33,4 +33,5 @@ mod tests;
 mod workflow_step;
 
 pub use built_in_tools::BuiltInTools;
+pub(crate) use reading::quote_parts;
 pub use running::KeptOutputs;

@@ -22,8 +22,8 @@ use super::{
     workflow_step::EndStep,
 };
 use crate::{
-    protocol::{Jobs, Model, RunScope, Tool},
-    tools::{Commands, Files, ToolEnvironment, ToolSource, ToolSourceError, Typed},
+    protocol::{Jobs, RunScope, Tool},
+    tools::{Commands, Files, SmallModel, ToolEnvironment, ToolSource, ToolSourceError, Typed},
 };
 
 /// The tools of this folder.
@@ -41,7 +41,7 @@ impl ToolSource for BuiltInTools {
         let files = &environment.workspace.files;
         let checks = RunChecks::new(&environment.workspace, outputs);
         let after = AfterChanges::new(files.clone(), checks.clone());
-        let mut tools = file_tools(files, environment.small_model.as_ref(), after);
+        let mut tools = file_tools(files, &environment.small_model, after);
         tools.push(Arc::new(Typed::new(ReadOutput::new(outputs.clone()))));
         tools.push(Arc::new(Typed::new(SwitchSkill::new(environment))));
         tools.push(Arc::new(Typed::new(TaskList)));
@@ -74,16 +74,18 @@ impl ToolSource for BuiltInTools {
 /// The tools for files, always in this order.
 pub(super) fn file_tools(
     files: &Arc<dyn Files>,
-    small_model: Option<&Arc<dyn Model>>,
+    small_model: &SmallModel,
     after: AfterChanges,
 ) -> Vec<Arc<dyn Tool>> {
-    let small_model = || small_model.cloned();
     vec![
-        Arc::new(Typed::new(ReadFile::new(files.clone(), small_model()))),
+        Arc::new(Typed::new(ReadFile::new(
+            files.clone(),
+            small_model.reading.clone(),
+        ))),
         Arc::new(Typed::new(ListFiles::new(files.clone()))),
         Arc::new(Typed::new(SearchCodebase::new(
             files.clone(),
-            small_model(),
+            small_model.searching.clone(),
         ))),
         Arc::new(Typed::new(ApplyChanges::new(files.clone(), after))),
     ]

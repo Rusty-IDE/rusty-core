@@ -41,6 +41,7 @@ fn names_no_access(tool: &ToolSpec) -> Option<Reason> {
 fn not_wanted(tool: &ToolSpec, recipe: &Recipe) -> Option<Reason> {
     let wanted = match &recipe.tools {
         WantedTools::Usual => true,
+        WantedTools::AllBut(names) => !names.iter().any(|name| tool.is_called(name)),
         WantedTools::Only(names) => names.iter().any(|name| tool.is_called(name)),
         WantedTools::None => false,
     };

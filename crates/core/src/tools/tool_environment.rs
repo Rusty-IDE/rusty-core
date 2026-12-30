@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use super::{KeptOutputs, Workspace};
 use crate::protocol::{
-    Approver, AskUser, Jobs, Model, OpenWorkflow, Skill, SkillName, SubAgents, WayOfWorking,
+    Approver, AskUser, Jobs, Model, OpenWorkflow, Skill, SkillName, SubAgents, UsageMeter,
+    WayOfWorking,
 };
 
 /// What the tools of one run work with. The front door makes it for each run.
@@ -23,11 +24,10 @@ pub struct ToolEnvironment {
     pub user: Arc<dyn AskUser>,
     /// Starts agents that work on a part of the task.
     pub sub_agents: Arc<dyn SubAgents>,
-    /// A small, cheap model for tools that choose or shorten, such as smart reading. `None` when the user has
-    /// not set one; such a tool then works without it. Its input passes the secret scan like any other.
-    ///
-    /// What it uses is counted for the run.
-    pub small_model: Option<Arc<dyn Model>>,
+    /// A small, cheap model for the tools that choose what matters.
+    pub small_model: SmallModel,
+    /// Counts what tools use of a service that is paid by use, for the limits and the cost of the run.
+    pub used: Arc<UsageMeter>,
     /// The skills the model can open.
     pub skills: Vec<Skill>,
     /// In which order they follow each other.
@@ -36,6 +36,16 @@ pub struct ToolEnvironment {
     pub chosen_skill: SkillName,
     /// The workflow the chat works on.
     pub workflow: Option<WorkflowWork>,
+}
+
+/// The small model, for each tool that may ask it. `None` when the user has not set one, or does not want it there; the
+/// tool then works without it. Its input passes the secret scan like any other, and what it uses is counted for the run.
+#[derive(Clone, Default)]
+pub struct SmallModel {
+    /// Chooses the parts of long files and web pages.
+    pub reading: Option<Arc<dyn Model>>,
+    /// Turns a request into what to search for.
+    pub searching: Option<Arc<dyn Model>>,
 }
 
 /// What it takes to go through a workflow.

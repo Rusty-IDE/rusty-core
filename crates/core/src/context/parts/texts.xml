@@ -64,6 +64,14 @@
       tool, ask at the end of your turn.
   </part>
 
+  <part name="deciding">
+    Deciding:
+    - When several ways are reasonable and the project does not show which one is right, do not simply take the first.
+      Gather what tells them apart, and ask decide.
+    - Carry out what it says. When it needs more facts, find those and ask again.
+    - Use ask_user only for what the user alone can know or want.
+  </part>
+
   <part name="skills">
     Skills:
     - One skill is open at a time. It tells you how to do one kind of work.
@@ -124,7 +132,8 @@
     <include part="outside-text"/>
     <include part="changing-files" needs="apply_changes"/>
     <include part="checking" needs="run_check"/>
-    <include part="asking" needs="ask_user_question"/>
+    <include part="asking" needs="ask_user"/>
+    <include part="deciding" needs="decide"/>
     <include part="skills" needs="switch_skill"/>
     <include part="tasks" needs="task_list"/>
     <include part="helpers" needs="start_agent"/>

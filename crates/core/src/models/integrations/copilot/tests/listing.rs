@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 
 use super::{copilot, mine};
 use crate::{
-    models::Integration,
+    models::{integrations::copilot::quota::read as read_quota, Integration},
     protocol::{Effort, ModelError, ModelName, Timestamp, Tokens},
     test_support::fake_provider::{locked, status, FakeProvider},
 };
@@ -141,21 +141,35 @@ fn a_model_that_is_not_listed_is_known_by_its_name() {
     }
 }
 
+#[test]
+fn a_limit_tells_what_is_left_and_what_was_used_beyond_it() {
+    let premium = json!({ "percent_remaining": 0, "remaining": 0, "entitlement": 300, "overage_count": 2, "overage_permitted": true });
+    let answer = json!({ "quota_snapshots": {
+        "premium_interactions": premium,
+        "chat": { "unlimited": true, "overage_count": 2 },
+    } });
+    let quota = read_quota(&answer);
+    let named = |label| {
+        let mut all = quota.limits.iter();
+        all.find(|limit| limit.label == label).expect("it is there")
+    };
+    let premium = named("Premium requests");
+    let amounts = (premium.left, premium.total, premium.extra_used);
+    assert_eq!(amounts, (Some(0.0), Some(300.0), Some(2.0)));
+    let chat = named("Chat requests");
+    assert_eq!((chat.is_unlimited, chat.extra_used), (true, None));
+}
+
 #[tokio::test]
 async fn the_quota_shows_every_limit() {
     let snapshots = json!({
-        "premium_interactions": { "percent_remaining": 80.5, "unlimited": false },
+        "premium_interactions": { "percent_remaining": 80.5 },
         "chat": { "percent_remaining": 100.0, "unlimited": true },
         "ai_credits": { "entitlement": 5 },
         "nothing": null,
     });
-    let answers = vec![
-        Ok(
-            json!({ "copilot_plan": "pro", "quota_reset_date_utc": "1970-01-01T00:01:00.000Z", "quota_snapshots": snapshots }),
-        ),
-        Ok(json!({})),
-    ];
-    let provider = Arc::new(FakeProvider::giving(answers));
+    let answer = json!({ "copilot_plan": "pro", "quota_reset_date_utc": "1970-01-01T00:01:00.000Z", "quota_snapshots": snapshots });
+    let provider = Arc::new(FakeProvider::giving(vec![Ok(answer), Ok(json!({}))]));
     let copilot = copilot("mine.ghe.com", &provider);
     let source = copilot.quota().expect("it tells");
     let quota = source.quota(&mine()).await.expect("a quota");
@@ -166,10 +180,12 @@ async fn the_quota_shows_every_limit() {
         .map(|limit| (&*limit.label, limit.used_percent))
         .collect();
     limits.sort_by_key(|limit| limit.0);
-    assert_eq!(
-        limits,
-        [("Premium requests", Some(19.5)), ("ai credits", None)]
-    );
+    let expected = [
+        ("Chat requests", None),
+        ("Premium requests", Some(19.5)),
+        ("ai credits", None),
+    ];
+    assert_eq!(limits, expected);
     assert_eq!(quota.limits[0].resets_at, Timestamp::from_timestamp(60, 0));
     let asked = locked(&provider.asked)[0].clone();
     assert_eq!(asked.url, "https://api.mine.ghe.com/copilot_internal/user");
@@ -177,10 +193,6 @@ async fn the_quota_shows_every_limit() {
         .headers
         .iter()
         .any(|(name, _)| name == "x-github-api-version"));
-    assert!(source
-        .quota(&mine())
-        .await
-        .expect("a quota")
-        .limits
-        .is_empty());
+    let nothing = source.quota(&mine()).await.expect("a quota");
+    assert!(nothing.limits.is_empty());
 }

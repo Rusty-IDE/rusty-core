@@ -11,7 +11,11 @@ pub fn read(answer: &Value) -> Quota {
     let windows = [&limits["primary_window"], &limits["secondary_window"]];
     Quota {
         subscription: answer["plan_type"].as_str().map(str::to_owned),
-        limits: windows.into_iter().filter_map(limit).collect(),
+        limits: windows
+            .into_iter()
+            .filter_map(limit)
+            .chain(credits(&answer["credits"]))
+            .collect(),
     }
 }
 
@@ -25,5 +29,18 @@ fn limit(window: &Value) -> Option<QuotaLimit> {
         },
         used_percent: window["used_percent"].as_f64(),
         resets_at: resets_at.and_then(|at| DateTime::from_timestamp(at, 0)),
+        ..QuotaLimit::default()
+    })
+}
+
+/// What was bought in addition, and is used once a limit is reached.
+fn credits(credits: &Value) -> Option<QuotaLimit> {
+    let balance = &credits["balance"];
+    let written = balance.as_str().and_then(|number| number.parse().ok());
+    (credits["has_credits"] == true).then(|| QuotaLimit {
+        label: "Extra credits".into(),
+        left: balance.as_f64().or(written),
+        is_unlimited: credits["unlimited"] == true,
+        ..QuotaLimit::default()
     })
 }

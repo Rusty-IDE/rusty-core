@@ -14,6 +14,7 @@ mod replacing;
 mod script;
 mod settling;
 mod skills;
+mod small_model;
 mod starting;
 mod sub_agents;
 mod support;

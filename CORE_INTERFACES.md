@@ -64,6 +64,7 @@ and still has to be looked over.
 | | `QuotaSource` (optional) | trait | Codex, Copilot |
 | | `Transport` | trait | HTTP, recorded replies |
 | | `WorkRater` (optional) | trait | JEV, others later |
+| | `Decider` (optional) | trait | JEV, others later. The tool `decide` asks it |
 | Analysis (optional) | `ProjectAnalysis` | trait | the IDE's, fixed answers |
 | | `AnalysisTools` | type | one: a `ToolSource` with the three tools that ask it |
 | | `OpenChanges` | type | one: what the run changed, for real or as drafts |
@@ -463,7 +464,7 @@ key, headers and what is known about the model. `Core::connect` adds or replaces
 | `unlisted` | What to assume about a chosen model that is not on the list. It is tried, and the provider decides |
 | `model` | Picks the bridge for that model. Copilot has three data formats |
 | `login`, optional | How the user signs in, when the core can do that. Today Copilot |
-| `quota`, optional | Copilot and Codex tell how much of the subscription is used |
+| `quota`, optional | Copilot and Codex tell how much of the subscription is used: in percent, and where they say so also what is left, the total, what was used beyond it, or that it is unlimited |
 
 **No downloaded program is needed to use a model.** Codex tells its models and quota at the same web address that answers
 the calls. We tried it on 2026-12-27, so the planned `HelperProgram` was removed. OpenAI's program is only used by the

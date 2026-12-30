@@ -83,6 +83,8 @@ Code sketches show the intended shape. Names and signatures may change once they
 | Any language can be checked. How a project is checked is a description, not code: 17 come with the core, and the model saves new ones in `.rusty/checks.toml` | Agreed |
 | Every change is followed by a quick check of the projects it belongs to. It cannot be turned off by the model, and the changes stay when it fails | Agreed |
 | Smart search and smart reading stay: a small model finds the patterns or lines, so the expensive one reads less. Without it, the words of the request decide | Agreed |
+| Long web pages are read the same way: with a request, only the lines about it come back, word for word | Agreed, built, 2026-12-30 |
+| The agent can ask JEV to decide between several ways, with the tool `decide`. The user says how sure it has to be | Agreed, built, 2026-12-30 |
 | A file is replaced in one move and only when it is as expected, also when virtual changes are kept | Agreed |
 | Search and listing skip what Git ignores, dependencies, build results, and hidden folders except `.github` | Agreed |
 | The first request, pinned, newest and essential messages are never summarised | Agreed |
@@ -204,10 +206,12 @@ core/src/
     jobs/          work that goes on in the background
     files/         reading, listing, searching, changing files and undoing it, also in virtual mode
   analysis/        three questions about the project, answered by the app that knows it
+  deciding/        the tool that decides between several ways
   models/          integrations, their models and quota
     sending/       a request to a provider, and its reply
     signing_in/    how an integration proves who the user is
-    integrations/  formats/  rating/ (how hard the work is, for Auto)
+    integrations/  formats/
+    jev/           how hard the work is, for Auto, and which way fits, for `decide`
 ```
 
 ### What stays outside
@@ -255,7 +259,8 @@ struct Recipe {
     credential: CredentialName, // a name, never the secret
     context: ContextDraft,      // labelled parts, see Context
     skills: Option<RunSkills>,
-    tools: WantedTools,         // usual, only these, none
+    tools: WantedTools,         // usual, only these, all but these, none
+    smart_tools: SmartTools,    // which tools may ask the small model: reading, searching
     mcp_servers: Vec<McpServer>,
     mode: Mode,                 // execute, plan, virtual
     limits: Limits,
@@ -611,7 +616,8 @@ picks one or writes another. The run waits as long as it takes, and its clock st
 - *A goal hears the answers.* The reviewer does not see the conversation, so it would ask for what the user has just left out.
 
 What we rejected: several questions at once, because later answers often depend on the first; answering for the user after
-some minutes, because Auto mode does that; and the old tool `decide`, which asked a service what to choose.
+some minutes, because Auto mode does that; and choosing for the user. When the agent only wants to compare
+ways, it uses `decide`, see below.
 
 Its weaknesses: the core sees that there are answers, not that they are good. Without Auto mode, a run stands still while
 the user is away. When the app closes, an open question breaks the run off.
@@ -1136,6 +1142,21 @@ Compaction and personal edits are built already. Stage 3 tries them on long task
 After stage 1 we decide whether to continue. We stop there if the new code is not clearly easier to read,
 or if it does worse on the read-only tasks and we cannot explain and fix why.
 
+### Deciding between several ways
+
+**Built 2026-12-30, tested with written answers only.** `crates/core/src/deciding/` holds the tool `decide`. An app adds it with
+`CoreBuilder::tools(DecisionTools { decider, model, sure })`. Without it, nothing mentions it.
+
+- **The agent writes down what it knows:** the goal, the question, two to six ways and when each is right, the facts, and what was
+  tried. JEV gives each way a chance and says how certain it is.
+- **Being unsure sends the agent back to look.** It is told which two ways are closest, and finds out what tells them apart.
+  The third time the same question stays open, the user is asked, or the likeliest way is taken when nobody can answer.
+- **The user says how sure it has to be,** because the user pays for a wrong decision.
+
+What we rejected: JEV judging every tool call, which slows down each step.
+
+Its weakness: it knows only what the agent wrote down. Wrong facts make a wrong decision look sure.
+
 ### Searching and reading the web
 
 **Built.** `crates/core/src/web/` holds two tools, `web_search` and `web_fetch`. An app adds them with
@@ -1148,6 +1169,9 @@ or if it does worse on the read-only tasks and we cannot explain and fix why.
 - **Only public addresses are read.** The check sits where the connection is made, so neither a name nor a
   redirect can lead to the local network.
 - **The rest of a long page** is kept with the outputs of commands, and `read_output` reads it.
+- **A page is read for a reason.** `web_fetch` takes a `request`, and of a long page only the lines about it come back, word for
+  word and with their numbers. The small model picks them, or the words of the request without one. It is the same code that
+  reads long files (`tools/built_in/reading/parts_about.rs`).
 
 **Known weaknesses.**
 

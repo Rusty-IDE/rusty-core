@@ -5,8 +5,10 @@
 
 mod line_range;
 mod named_code;
+mod parts_about;
 mod read_file;
 mod smart_read;
 
 pub(super) use line_range::{fit, LineRange};
+pub(crate) use parts_about::quote_parts;
 pub use read_file::ReadFile;

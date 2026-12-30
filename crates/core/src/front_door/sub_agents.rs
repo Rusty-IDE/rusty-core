@@ -117,6 +117,7 @@ impl StartedAgents {
         let request = RecipeBuilder::new(conversation, message, models, WantedTools::Usual)
             .context(context)
             .secrets(self.request.secrets)
+            .smart_tools(self.request.smart_tools)
             .parent(parent);
         match &self.request.small_model {
             Some(small) => request.small_model(small.clone()).build(),

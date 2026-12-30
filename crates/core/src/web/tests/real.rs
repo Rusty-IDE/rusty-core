@@ -24,6 +24,7 @@ async fn real_web_page() {
     let tool = WebFetch::new(
         PageReader::new(is_public).expect("encryption works"),
         Arc::default(),
+        None,
     );
     let page = json!({ "url": "http://docs.rs/reqwest" });
     println!("{}", done(call(tool, page, &run_scope()).await));

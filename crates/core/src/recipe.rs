@@ -35,6 +35,8 @@ pub struct Recipe {
     pub models: ModelChoice,
     /// The small model for summaries and helpers, if the user has set one.
     pub small_model: Option<ModelRef>,
+    /// Which tools may ask it.
+    pub smart_tools: SmartTools,
     /// The form of the final answer.
     pub answer: ReplyFormat,
     /// What to put into the context.
@@ -61,11 +63,31 @@ pub struct Recipe {
     pub parent: Option<RunId>,
 }
 
+/// Which tools may ask the small model what matters. The others look for the words of the request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SmartTools {
+    /// Reading long files and web pages.
+    pub reading: bool,
+    /// Searching the project.
+    pub searching: bool,
+}
+
+impl Default for SmartTools {
+    fn default() -> Self {
+        Self {
+            reading: true,
+            searching: true,
+        }
+    }
+}
+
 /// Which tools a request wants. There is no default, so no agent is without tools by accident.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WantedTools {
     /// Every tool the mode allows.
     Usual,
+    /// Every tool the mode allows, but not these.
+    AllBut(Vec<ToolName>),
     /// Only these. One that does not exist or is not allowed rejects the request.
     Only(Vec<ToolName>),
     /// None, such as for a short text or a title.
@@ -94,6 +116,7 @@ impl RecipeBuilder {
                 message,
                 models,
                 small_model: None,
+                smart_tools: SmartTools::default(),
                 answer: ReplyFormat::default(),
                 context: ContextDraft {
                     name: ContextName("main".into()),
@@ -146,6 +169,12 @@ impl RecipeBuilder {
     /// Uses this small model for summaries and helpers.
     pub fn small_model(mut self, model: ModelRef) -> Self {
         self.recipe.small_model = Some(model);
+        self
+    }
+
+    /// Lets only these tools ask the small model.
+    pub fn smart_tools(mut self, tools: SmartTools) -> Self {
+        self.recipe.smart_tools = tools;
         self
     }
 

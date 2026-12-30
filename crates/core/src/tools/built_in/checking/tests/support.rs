@@ -18,8 +18,8 @@ use crate::{
             built_in_tools::{check_tools, file_tools},
             checking::{projects::find_projects, projects::Project, AfterChanges, RunChecks},
         },
-        BackgroundJobs, CommandEnd, CommandError, CommandResult, Commands, DiskFiles, Toolbox,
-        Workspace,
+        BackgroundJobs, CommandEnd, CommandError, CommandResult, Commands, DiskFiles, SmallModel,
+        Toolbox, Workspace,
     },
 };
 
@@ -92,7 +92,7 @@ pub fn bench(files: &[(&str, &str)], endings: Vec<(&'static str, Ending)>) -> Be
     let jobs = Arc::new(BackgroundJobs::new(scope.clone(), sender));
     let checks = RunChecks::new(&workspace, &Arc::default()).expect("it has commands");
     let after = AfterChanges::new(workspace.files.clone(), Some(checks.clone()));
-    let mut tools = file_tools(&workspace.files, None, after);
+    let mut tools = file_tools(&workspace.files, &SmallModel::default(), after);
     tools.extend(check_tools(&workspace.files, checks, &(jobs as _)));
     let allowed: Vec<_> = tools
         .iter()

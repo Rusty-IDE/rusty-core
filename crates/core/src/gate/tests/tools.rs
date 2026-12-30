@@ -111,3 +111,14 @@ fn context_about_a_refused_tool_is_left_out() {
         .collect();
     assert_eq!(kept, ["open file", "how to read"]);
 }
+
+#[test]
+fn a_request_can_leave_out_single_tools() {
+    let but = WantedTools::AllBut(vec![ToolName("read_file".into())]);
+    let without_it = pass(request(but), &everything());
+    let all = pass(request(WantedTools::Usual), &everything());
+    let mut expected = allowed(&all);
+    expected.retain(|name| *name != "read_file");
+    assert_eq!(allowed(&without_it), expected);
+    assert!(expected.len() < allowed(&all).len());
+}

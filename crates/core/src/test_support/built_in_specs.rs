@@ -11,7 +11,9 @@ use crate::{
         AgentAnswer, AgentNotStarted, Answer, AskUser, Question, Reason, RunScope, SkillName,
         SubAgents, ToolSpec,
     },
-    tools::{BackgroundJobs, BuiltInTools, Commands, ToolEnvironment, ToolSource, Workspace},
+    tools::{
+        BackgroundJobs, BuiltInTools, Commands, SmallModel, ToolEnvironment, ToolSource, Workspace,
+    },
 };
 
 struct NoAgents;
@@ -54,7 +56,8 @@ pub async fn built_in_specs(commands: Option<Arc<dyn Commands>>) -> Vec<ToolSpec
         jobs: Arc::new(BackgroundJobs::new(scope.clone(), ended)),
         user: Arc::new(Silent),
         sub_agents: Arc::new(NoAgents),
-        small_model: None,
+        small_model: SmallModel::default(),
+        used: Arc::default(),
         skills: Vec::new(),
         ways: Vec::new(),
         chosen_skill: SkillName::usual(),

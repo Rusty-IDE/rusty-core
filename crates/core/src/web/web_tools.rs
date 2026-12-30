@@ -41,6 +41,7 @@ impl ToolSource for WebTools {
             Arc::new(Typed::new(WebFetch::new(
                 pages,
                 environment.outputs.clone(),
+                environment.small_model.reading.clone(),
             ))),
         ])
     }

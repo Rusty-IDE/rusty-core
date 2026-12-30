@@ -11,8 +11,8 @@ use serde_json::json;
 
 use super::support::{call, done, failed};
 use crate::{
-    protocol::{ToolOutcome, ToolProblem},
-    test_support::run_scope,
+    protocol::{Model, ToolOutcome, ToolProblem},
+    test_support::{fake_model::says, run_scope},
     tools::KeptOutputs,
     web::pages::{is_public, PageReader, WebFetch},
 };
@@ -57,6 +57,7 @@ async fn fetch_with(rule: fn(IpAddr) -> bool, url: &str) -> (ToolOutcome, Arc<Ke
     let tool = WebFetch::new(
         PageReader::new(rule).expect("encryption works"),
         outputs.clone(),
+        None,
     );
     (
         call(tool, json!({ "url": url }), &run_scope()).await,
@@ -105,6 +106,30 @@ async fn the_rest_of_a_long_page_is_kept() {
         &format!("a\n{}", "é".repeat(20_000)),
     )]);
     assert!(done(fetch(&one_line).await).len() > 15_000);
+}
+
+#[tokio::test]
+async fn a_long_page_gives_what_it_says_about_the_request() {
+    let body: String = (1..=500).map(|line| format!("line {line}\n")).collect();
+    let body = body.replace("line 250\n", "The limit is 7.\n");
+    let models = [None, Some(says(r#"{"ranges":[{"from":250,"to":250}]}"#))];
+    for (model, expected) in models
+        .into_iter()
+        .zip(["[lines 242-258]", "[lines 250-250]"])
+    {
+        let url = site(vec![page("text/plain", &body)]);
+        let small_model = model.map(|model| -> Arc<dyn Model> { model });
+        let pages = PageReader::new(almost_all).expect("encryption works");
+        let tool = WebFetch::new(pages, Arc::default(), small_model);
+        let arguments = json!({ "url": url, "request": "What is the limit?" });
+        let text = done(call(tool, arguments, &run_scope()).await);
+        assert!(
+            text.contains(expected) && text.contains("The limit is 7."),
+            "{text}"
+        );
+        assert!(!text.contains("line 1\n"), "{text}");
+        assert!(text.contains("of 500 lines. read_output 1"), "{text}");
+    }
 }
 
 #[tokio::test]
@@ -232,6 +257,7 @@ async fn stopping_the_run_stops_reading() {
     let tool = WebFetch::new(
         PageReader::new(almost_all).expect("encryption works"),
         Arc::default(),
+        None,
     );
     let cancel = scope.cancel.clone();
     let reading = call(tool, json!({ "url": silent }), &scope);

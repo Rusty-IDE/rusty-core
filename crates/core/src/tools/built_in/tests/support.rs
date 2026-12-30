@@ -13,7 +13,7 @@ use crate::{
     tools::{
         built_in::{built_in_tools::file_tools, checking::AfterChanges},
         calls::Toolbox,
-        DiskFiles, Files,
+        DiskFiles, Files, SmallModel,
     },
 };
 
@@ -25,7 +25,11 @@ pub fn tools(files: &DiskFiles, small_model: Option<Arc<FakeModel>>) -> Toolbox 
 pub fn tools_on(files: &Arc<dyn Files>, small_model: Option<Arc<FakeModel>>) -> Toolbox {
     let after = AfterChanges::new(files.clone(), None);
     let small_model = small_model.map(|model| -> Arc<dyn Model> { model });
-    let tools = file_tools(files, small_model.as_ref(), after);
+    let small_model = SmallModel {
+        reading: small_model.clone(),
+        searching: small_model,
+    };
+    let tools = file_tools(files, &small_model, after);
     let allowed = [
         "read_file",
         "list_files",

@@ -1,11 +1,13 @@
 //! What [`models`](crate::models) shares: a model, what it is asked and what it replies.
 
+mod decider;
 mod model;
 mod model_choice;
 mod model_input;
 mod reply;
 mod work_rater;
 
+pub use decider::{Decider, Decision, NotDecided, PossibleWay, ToDecide};
 pub use model::{Abilities, Detail, FoundModel, Model, ModelError, ModelInfo};
 pub use model_choice::{LevelModels, ModelChoice, ModelRef};
 pub use model_input::{

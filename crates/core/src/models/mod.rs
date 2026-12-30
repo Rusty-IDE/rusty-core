@@ -25,15 +25,15 @@ mod catalog;
 mod formats;
 mod integration;
 mod integrations;
+mod jev;
 mod quota;
-mod rating;
 mod sending;
 mod signing_in;
 
 pub use catalog::{Freshness, ModelCatalog};
 pub use integration::{Integration, ModelList};
 pub use integrations::*;
+pub use jev::Jev;
 pub use quota::{Quota, QuotaLimit, QuotaSource};
-pub use rating::Jev;
 pub use sending::*;
 pub use signing_in::*;
