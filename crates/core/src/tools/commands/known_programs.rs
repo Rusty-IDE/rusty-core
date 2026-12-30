@@ -49,13 +49,16 @@ pub(super) const FIND_ACTS: &[&str] = &[
 
 /// Programs that only test or report problems.
 pub(super) const TESTS: &[&str] = &[
-    "flake8", "jest", "mypy", "pylint", "pytest", "tsc", "unittest", "vitest",
+    "flake8", "jest", "mypy", "pylint", "pytest", "tflint", "tsc", "unittest", "vitest",
 ];
 
 /// Build programs, and what they are told when they only build or test.
 pub(super) const BUILDS: &[(&str, &[&str])] = &[
     ("cargo", &["build", "check", "clippy", "nextest", "test"]),
     ("go", &["build", "test", "vet"]),
+    ("helm", &["lint", "template"]),
+    ("terraform", &["validate"]),
+    ("tofu", &["validate"]),
     ("gradle", &["build", "check", "test"]),
     ("gradlew", &["build", "check", "test"]),
     (

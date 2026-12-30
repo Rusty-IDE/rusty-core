@@ -11,6 +11,7 @@
 //! | `file` | One file parsed for its kind |
 //! | `rule` | The `InfraRule` trait, configuration and the finding helper |
 //! | `graph` | Terraform modules and Terragrunt units related across files |
+//! | `uses` | Which files use a module, a unit or a shared file |
 //! | `history` | Git-history findings for files without functions |
 //! | `rules` | One module per pack, the registry and `check_file` |
 //! | `scoring` | A scoring configuration that includes the rules |
@@ -24,9 +25,10 @@ mod kind;
 mod rule;
 mod rules;
 mod scoring;
+mod uses;
 
 pub use file::InfraFile;
-pub use graph::{InfraGraph, InfraOverview};
+pub use graph::{InfraGraph, InfraOverview, ModuleCall, TerraformModule};
 pub use history::history_findings;
 pub use kind::{classify, is_candidate, maybe_yaml_family, InfraKind, ALL as ALL_KINDS};
 pub use rule::{InfraConfig, InfraContext, InfraRule};

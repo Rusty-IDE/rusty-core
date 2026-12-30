@@ -27,6 +27,7 @@ async fn commands_are_offered_only_where_they_can_run() {
         "task_list",
         "case_file",
         "read_program_file",
+        "read_plan",
         "check_workflow",
         "start_agent",
         "ask_user",
@@ -36,9 +37,9 @@ async fn commands_are_offered_only_where_they_can_run() {
     let folder = new_folder();
     let commands = LocalCommands::new(folder.path().into(), None);
     let all = offered(Some(Arc::new(commands))).await;
-    assert_eq!(all[..12], always);
+    assert_eq!(all[..13], always);
     assert_eq!(
-        all[12..],
+        all[13..],
         [
             "run_command",
             "background_job",

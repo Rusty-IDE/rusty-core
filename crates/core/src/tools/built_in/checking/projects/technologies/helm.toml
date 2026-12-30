@@ -1,0 +1,5 @@
+# Compile writes the manifests without asking a cluster.
+name = "Helm"
+found_by = ["Chart.yaml"]
+compile = ["helm", "template", "."]
+lint = ["helm", "lint"]

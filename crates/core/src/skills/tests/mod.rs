@@ -11,13 +11,14 @@ use crate::{
     test_support::new_folder,
 };
 
-const BUILT_IN: [&str; 8] = [
+const BUILT_IN: [&str; 9] = [
     "build",
     "architecture",
     "design",
     "investigation",
     "fix",
     "refactor",
+    "infrastructure",
     "guidelines",
     "workflow-author",
 ];
@@ -56,12 +57,12 @@ fn a_project_without_skills_has_the_built_in_ones() {
 fn skills_of_the_project_come_after_them_in_order() {
     let old = r#"{ "id": "1", "name": "audit", "description": "Audits.", "systemPrompt": "Ask.", "enabledTools": [] }"#;
     let found = found(&[("review/SKILL.md", REVIEW), ("an_old_one.json", old)]);
-    assert_eq!(names(&found)[8..], ["audit", "review"]);
-    let review = &found.skills[9];
+    assert_eq!(names(&found)[9..], ["audit", "review"]);
+    let review = &found.skills[10];
     assert_eq!(review.description, "Looks for mistakes.");
     assert_eq!(review.text, "Read the change.");
     assert_eq!(review.origin, Origin::Project);
-    assert_eq!(found.skills[8].text, "Ask.");
+    assert_eq!(found.skills[9].text, "Ask.");
 }
 
 #[test]
@@ -92,9 +93,9 @@ fn a_head_can_be_written_in_the_ways_other_programs_do() {
     ];
     for head in heads {
         let found = found(&[("x/SKILL.md", &format!("---\n{head}---\nRead."))]);
-        assert_eq!(names(&found)[8..], ["review"], "{head} {found:?}");
+        assert_eq!(names(&found)[9..], ["review"], "{head} {found:?}");
         assert_eq!(
-            found.skills[8].description, "Looks for: mistakes.",
+            found.skills[9].description, "Looks for: mistakes.",
             "{head}"
         );
     }
@@ -113,7 +114,7 @@ fn a_broken_file_is_named_and_other_files_are_left_alone() {
         ("notes.txt", "mine"),
         ("empty/other.md", "mine"),
     ]);
-    assert_eq!(names(&found).len(), 8);
+    assert_eq!(names(&found).len(), 9);
     let problems = problems(&found);
     let expected = [
         "a/SKILL.md: it does not begin with a head",
@@ -140,6 +141,9 @@ fn only_a_built_in_skill_has_tools_of_its_own_and_keeps_them_with_another_text()
     assert_eq!(investigation.tools, tools);
     let author = skill("workflow-author").expect("it is there");
     assert_eq!(author.tools, [ToolName("check_workflow".into())]);
+    let infrastructure = skill("infrastructure").expect("it is there");
+    let tools = ["infra_map", "read_plan"].map(|name| ToolName(name.into()));
+    assert_eq!(infrastructure.tools, tools);
     for other in ["review", "build", "refactor"] {
         assert_eq!(skill(other).expect("it is there").tools, [], "{other}");
     }

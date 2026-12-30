@@ -580,7 +580,7 @@ writing tool without anyone updating a list.
   before it first runs, and the file is there to read. A project from someone else can bring such a file too.
 - Errors are read from what programs print. When nothing is recognised, the model reads the shortened output. For a
   language we do not know, a stack trace gives several places.
-- The descriptions of .NET, Go, PHP, Dart, Elixir, CMake, Deno, just and Task are tested for the right command only,
+- The descriptions of .NET, Go, PHP, Dart, Elixir, CMake, Deno, just, Task, Terraform and Helm are tested for the right command only,
   because these programs were not installed where they were written.
 - `save_checks` loses comments in `.rusty/checks.toml`. The IDE writes the `.gitignore` of that folder and must keep
   this file in Git when it starts to use the core.
@@ -821,7 +821,14 @@ types lines into the usual text debuggers, so Java and JavaScript work as well a
 protocol, was four times as long and knew neither. A tracer gets no tool: `run_command` in the background is enough for
 `frida-trace`. 5. `read_program_file` for `investigation` (built 2026-12-29). It decodes programs in the
 app with libraries, where the old one started `objdump`, and it has no way back to C code, because that needs Ghidra.
-6. `workflow-author`, which writes the new workflow files (built 2026-12-29).
+6. `workflow-author`, which writes the new workflow files (built 2026-12-29). 7. `infrastructure` with `infra_map` and
+`read_plan` (built 2026-12-30).
+
+**Infrastructure.** The skill looks first and applies nothing unasked. `infra_map` shows what is applied by itself, which modules are
+shared and by whom, and in which order units of Terragrunt run. The app answers it. `read_plan` reads a saved plan of Terraform and
+puts what would be lost first, with the setting that causes it. Terraform marks secrets in a plan but writes them down, so they are
+taken out, and so is a setting whose name sounds like one. The checks do not run `terraform test`, because that makes real
+resources. "Apply nothing" is an instruction and not a lock: the mode decides about commands, and in Auto mode nobody is asked.
 
 **Investigations.** The skill finds the cause and does not correct it. The case file has five steps: open, claim,
 evidence, finish and pause. The files in `.rusty/investigations` have the form of the old core, so old cases go on and
@@ -965,7 +972,8 @@ the goal cannot be changed. The IDE saves none of this: it asks the core.
 
 ## Knowing the project
 
-**What it does.** Answers what a search for words cannot. Three tools, always offered, one question each:
+**What it does.** Answers what a search for words cannot. Three tools, always offered, one question each. A fourth, `infra_map`, belongs to the skill
+`infrastructure`:
 
 | Tool | Question | Answer |
 |---|---|---|
@@ -991,7 +999,7 @@ asked for in 18 of 211 calls. So an answer now holds what was usually asked for,
 **Known weaknesses.**
 - The first question about a large project takes long, because it is analysed then: about a minute for 3,600 files in a
   build for tests. Later questions take seconds, also after a change.
-- Who uses something comes from imports. Names in settings, texts or requests are missing, and the answer says so.
+- Who uses something comes from imports, and from the sources of modules and units of infrastructure. Names in settings, texts or requests are missing, and the answer says so.
 - In virtual mode the answers are about the files on disk, without the drafts. The answer says so.
 - A folder with several repositories is several projects. Uses across them are missing, and the answer says so.
 - An answer has at most 8,000 bytes. The rest is cut, with a note.

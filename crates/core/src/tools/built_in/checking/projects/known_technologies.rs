@@ -31,6 +31,8 @@ const OURS: &[&str] = &[
     include_str!("technologies/dart.toml"),
     include_str!("technologies/elixir.toml"),
     include_str!("technologies/cmake.toml"),
+    include_str!("technologies/terraform.toml"),
+    include_str!("technologies/helm.toml"),
     include_str!("technologies/make.toml"),
     include_str!("technologies/just.toml"),
     include_str!("technologies/taskfile.toml"),

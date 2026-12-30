@@ -1,4 +1,4 @@
-//! The three tools, one for each question.
+//! The tools, one for each question.
 
 use std::{future::Future, ops::RangeInclusive, sync::Arc, time::Duration};
 
@@ -23,7 +23,7 @@ const SCORES: RangeInclusive<f64> = 1.0..=10.0;
 const DRAFTS: &str =
     "[This is about the files as they are on disk. The drafts of this chat are not in it.]\n";
 
-/// What all three need.
+/// What all need.
 #[derive(Clone)]
 pub(super) struct Asking {
     pub analysis: Arc<dyn ProjectAnalysis>,
@@ -38,6 +38,9 @@ pub(super) struct BlastRadius(pub Asking);
 
 /// Is it better or worse now?
 pub(super) struct RepoHealth(pub Asking);
+
+/// How does the infrastructure hang together?
+pub(super) struct InfraMap(pub Asking);
 
 /// What to look at.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -58,6 +61,15 @@ pub(super) struct RadiusArguments {
     /// uses them is listed.
     #[serde(default)]
     names: Vec<String>,
+}
+
+/// Where to look.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MapArguments {
+    /// Folders of modules or units. Leave it out for all of them.
+    #[serde(default)]
+    paths: Vec<WorkspacePath>,
 }
 
 /// What to measure.
@@ -145,6 +157,25 @@ impl TypedTool for RepoHealth {
                 failed(ToolProblem::BadArguments, text.into())
             }
         }
+    }
+}
+
+#[async_trait]
+impl TypedTool for InfraMap {
+    type Arguments = MapArguments;
+
+    fn about(&self) -> ToolAbout {
+        let description = "Shows how the infrastructure in the project hangs together, without reading every file: what is \
+                           applied by itself and where its state is, which modules are shared and who uses them, in which \
+                           order units of Terragrunt depend on each other, the other files such as pipelines and charts, and \
+                           open security issues. With paths of modules or units: their resources, inputs and outputs with \
+                           lines. It reads the code, and not what runs in the cloud.";
+        about("infra_map", description)
+    }
+
+    async fn run(&self, arguments: MapArguments, scope: &RunScope) -> ToolOutcome {
+        let answer = self.0.analysis.infrastructure(&arguments.paths);
+        self.0.outcome(answer, scope).await
     }
 }
 

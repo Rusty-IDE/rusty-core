@@ -1,4 +1,4 @@
-//! The three tools with an analysis that says what it was asked.
+//! The tools with an analysis that says what it was asked.
 
 use std::{future::pending, sync::Arc};
 
@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 
 use super::{
-    repo_tools::{Asking, BlastRadius, RepoContext, RepoHealth, LONGEST_ANSWER},
+    repo_tools::{Asking, BlastRadius, InfraMap, RepoContext, RepoHealth, LONGEST_ANSWER},
     AnalysisProblem, ProjectAnalysis,
 };
 use crate::{
@@ -58,6 +58,10 @@ impl ProjectAnalysis for Repeating {
         self.answer(&format!("radius of {names:?}"), paths).await
     }
 
+    async fn infrastructure(&self, paths: &[WorkspacePath]) -> Result<String, AnalysisProblem> {
+        self.answer("infrastructure", paths).await
+    }
+
     async fn health(&self, paths: &[WorkspacePath]) -> Result<String, AnalysisProblem> {
         self.answer("health", paths).await
     }
@@ -75,18 +79,19 @@ impl ProjectAnalysis for Repeating {
     }
 }
 
-fn tools(analysis: Repeating) -> [Box<dyn Tool>; 3] {
+fn tools(analysis: Repeating) -> [Box<dyn Tool>; 4] {
     tools_of(Asking {
         analysis: Arc::new(analysis),
         changes_are_drafts: false,
     })
 }
 
-fn tools_of(asking: Asking) -> [Box<dyn Tool>; 3] {
+fn tools_of(asking: Asking) -> [Box<dyn Tool>; 4] {
     [
         Box::new(Typed::new(RepoContext(asking.clone()))),
         Box::new(Typed::new(BlastRadius(asking.clone()))),
-        Box::new(Typed::new(RepoHealth(asking))),
+        Box::new(Typed::new(RepoHealth(asking.clone()))),
+        Box::new(Typed::new(InfraMap(asking))),
     ]
 }
 
@@ -120,13 +125,14 @@ async fn each_tool_asks_its_own_question() {
         "repo_context context: src/a.rs, docs",
         "blast_radius radius of []: src/a.rs, docs",
         "repo_health health: src/a.rs, docs",
+        "infra_map infrastructure: src/a.rs, docs",
     ];
     assert_eq!(said, expected);
 }
 
 #[tokio::test]
 async fn without_paths_it_is_about_the_whole_project_but_a_change_must_be_named() {
-    let [context, radius, health] = tools(Repeating::Question);
+    let [context, radius, health, _] = tools(Repeating::Question);
     let scope = run_scope();
     assert_eq!(
         done(call(context.as_ref(), json!({}), &scope).await),
@@ -148,7 +154,7 @@ async fn without_paths_it_is_about_the_whole_project_but_a_change_must_be_named(
 
 #[tokio::test]
 async fn a_change_can_name_what_is_different_in_the_files() {
-    let [_, radius, _] = tools(Repeating::Question);
+    let [_, radius, _, _] = tools(Repeating::Question);
     let asked = json!({ "paths": ["a.rs"], "names": ["price"] });
     let text = done(call(radius.as_ref(), asked, &run_scope()).await);
     assert_eq!(text, "radius of [\"price\"]: a.rs");
@@ -156,7 +162,7 @@ async fn a_change_can_name_what_is_different_in_the_files() {
 
 #[tokio::test]
 async fn health_measures_against_a_score_when_there_is_one() {
-    let [.., health] = tools(Repeating::Question);
+    let [_, _, health, _] = tools(Repeating::Question);
     let scope = run_scope();
     let asked = json!({ "paths": ["src"], "at_least": 7 });
     let text = done(call(health.as_ref(), asked, &scope).await);

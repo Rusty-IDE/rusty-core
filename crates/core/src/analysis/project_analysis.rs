@@ -25,6 +25,10 @@ pub trait ProjectAnalysis: Send + Sync {
         names: &[String],
     ) -> Result<String, AnalysisProblem>;
 
+    /// How the infrastructure in these folders is put together, such as the modules of Terraform and who uses them. Without
+    /// paths: the whole project.
+    async fn infrastructure(&self, paths: &[WorkspacePath]) -> Result<String, AnalysisProblem>;
+
     /// How good the code of these files is now, and how good it was before. Without paths: what to improve first in the
     /// whole project.
     async fn health(&self, paths: &[WorkspacePath]) -> Result<String, AnalysisProblem>;

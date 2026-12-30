@@ -3,7 +3,7 @@
 //! Each tool is a [`TypedTool`](super::TypedTool): it says what it is (`about`), does the work (`run`), and writes what
 //! the model reads. `reading`, `searching` and `changing` hold one tool each and what it needs, and `running`
 //! holds the three that belong to commands. `checking` holds the three that check a project, and the quick check
-//! that follows every change. `investigating`, `debugging` and `reading_programs` hold those that belong to a skill, as does
+//! that follows every change. `investigating`, `debugging`, `reading_programs` and `reading_plans` hold those that belong to a skill, as does
 //! `check_workflow`. `start_agent` gives questions to other agents, and `ask_user` to the user. `workflow_step` is there only while the chat works on a workflow.
 //!
 //! Reading and searching ask a small model, when the user has set one, which lines or patterns matter. The expensive
@@ -19,7 +19,9 @@ mod debugging;
 mod investigating;
 mod list_files;
 mod patterns;
+mod project_file;
 mod reading;
+mod reading_plans;
 mod reading_programs;
 mod request_words;
 mod running;

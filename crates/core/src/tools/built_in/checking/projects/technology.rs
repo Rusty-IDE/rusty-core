@@ -8,7 +8,7 @@ use super::project::CheckKind;
 /// Describes how projects of one technology are found and checked.
 ///
 /// Wherever a description says `when`, it lists files of the project folder and words of the files in `found_by`. One of
-/// them is enough.
+/// them is enough. A name with `/` at its end is a folder.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Technology {

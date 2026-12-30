@@ -31,7 +31,7 @@ fn a_project_that_says_nothing_has_the_usual_order() {
     let first = "- New feature or large change: architecture, then design, then show the user the result and wait for \
                  their answer, then build, then refactor if it is needed";
     assert_eq!(read(&found.ways)[0], first);
-    assert_eq!(found.ways.len(), 5);
+    assert_eq!(found.ways.len(), 6);
     let last = read(&found.ways).pop();
     assert_eq!(last.as_deref(), Some("- Question: nothing more to open"));
     let named = read(&found.ways).join(" ");
@@ -85,7 +85,7 @@ fn a_file_that_cannot_be_read_is_told_and_the_usual_order_counts() {
     let folder = new_folder();
     fs::create_dir_all(folder.path().join(WAYS_FILE)).expect("it is writable");
     let found = find_skills(folder.path());
-    assert_eq!(found.ways.len(), 5);
+    assert_eq!(found.ways.len(), 6);
     assert!(found.problems[0]
         .0
         .starts_with(".rusty/ways-of-working.md: "));

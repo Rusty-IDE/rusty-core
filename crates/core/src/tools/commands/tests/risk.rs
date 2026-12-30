@@ -25,6 +25,8 @@ fn looking_building_and_testing_are_normal() {
         "./mvnw -q test",
         "python3 -m pytest deploy/test_runtime.py",
         "tsc --noEmit",
+        "terraform -chdir=live validate",
+        "helm template .",
     ];
     for line in lines {
         assert_eq!(rated(line), Risk::Normal, "{line}");
@@ -44,6 +46,9 @@ fn deleting_publishing_and_losing_work_are_destructive() {
         "npm publish",
         "bash scripts/deploy.sh",
         "kubectl delete pod web",
+        "terraform apply plan",
+        "terragrunt run --all destroy",
+        "terraform state rm aws_vpc.main",
         "curl -X DELETE https://example.com/items/1",
     ];
     for line in lines {

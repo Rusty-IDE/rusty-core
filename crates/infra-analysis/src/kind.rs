@@ -97,7 +97,38 @@ fn is_yaml_name(name: &str) -> bool {
 
 /// Whether the name alone makes this a candidate; false for paths that need a look inside.
 pub fn is_candidate(path: &str) -> bool {
-    classify(path, "").is_some() || maybe_yaml_family(path)
+    classify(path, "").is_some() || maybe_yaml_family(path) || maybe_terragrunt(path)
+}
+
+/// An HCL file whose content decides, because other programs use such files too.
+fn maybe_terragrunt(path: &str) -> bool {
+    let name = file_name(path).to_ascii_lowercase();
+    let others = [".lock.hcl", ".pkr.hcl", ".nomad.hcl"];
+    name.ends_with(".hcl") && !others.iter().any(|other| name.ends_with(other))
+}
+
+/// Whether a file such as `region.hcl` is shared by units of Terragrunt. Its first block or a function shows it.
+fn is_shared_by_units(text: &str) -> bool {
+    const BLOCKS: [&str; 8] = [
+        "dependencies",
+        "dependency",
+        "generate",
+        "include",
+        "inputs",
+        "locals",
+        "remote_state",
+        "terraform",
+    ];
+    const FUNCTIONS: [&str; 3] = [
+        "find_in_parent_folders(",
+        "get_terragrunt_dir(",
+        "read_terragrunt_config(",
+    ];
+    let mut lines = text.lines().map(str::trim_start);
+    let first = lines.find(|line| !line.is_empty() && !line.starts_with(['#', '/', '*']));
+    let word = first.and_then(|line| line.split([' ', '{', '=']).next());
+    word.is_some_and(|word| BLOCKS.contains(&word))
+        || FUNCTIONS.iter().any(|function| text.contains(function))
 }
 
 /// A YAML file whose family is decided by its content.
@@ -114,6 +145,9 @@ pub fn classify(path: &str, text: &str) -> Option<InfraKind> {
     if is_repo_config(&lower) {
         return Some(InfraKind::RepoConfig);
     }
+    if maybe_terragrunt(&lower) {
+        return is_shared_by_units(text).then_some(InfraKind::Terragrunt);
+    }
     if !is_yaml_name(&lower) {
         return text.starts_with("#!").then(|| shebang_kind(text)).flatten();
     }
@@ -129,7 +163,7 @@ fn kind_by_name(lower: &str) -> Option<InfraKind> {
     {
         return Some(InfraKind::Dockerfile);
     }
-    if lower.ends_with(".tf") {
+    if lower.ends_with(".tf") || lower.ends_with(".tofu") {
         return Some(InfraKind::Terraform);
     }
     if lower == "terragrunt.hcl"

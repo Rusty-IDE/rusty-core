@@ -13,6 +13,7 @@ use super::{
     investigating::CaseFile,
     list_files::ListFiles,
     reading::ReadFile,
+    reading_plans::ReadPlan,
     reading_programs::ReadProgramFile,
     running::{BackgroundJob, KeptOutputs, ReadOutput, RunCommand},
     searching::SearchCodebase,
@@ -49,6 +50,8 @@ impl ToolSource for BuiltInTools {
         tools.push(Arc::new(Typed::new(case_file)));
         let read_program_file = ReadProgramFile::new(environment.workspace.folder.clone());
         tools.push(Arc::new(Typed::new(read_program_file)));
+        let read_plan = ReadPlan::new(environment.workspace.folder.clone());
+        tools.push(Arc::new(Typed::new(read_plan)));
         let check_workflow = CheckWorkflow::new(environment.workspace.clone());
         tools.push(Arc::new(Typed::new(check_workflow)));
         let start_agent = StartAgent(environment.sub_agents.clone());

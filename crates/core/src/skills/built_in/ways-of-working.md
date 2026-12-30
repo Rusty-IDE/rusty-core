@@ -9,5 +9,6 @@ waits for your answer. "if needed" after a skill lets the agent decide. "no skil
 - New feature or large change: architecture, design, ask me, build, refactor if needed
 - Something is broken and the cause is not known: investigation, fix, refactor if needed
 - A mistake whose cause is known: fix, refactor if needed
+- Terraform, Helm, Kubernetes, Docker or pipelines: infrastructure
 - Small and clear change: build
 - Question: no skill

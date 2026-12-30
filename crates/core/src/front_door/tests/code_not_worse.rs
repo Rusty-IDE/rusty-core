@@ -35,6 +35,10 @@ impl ProjectAnalysis for NoTwo {
         Ok(String::new())
     }
 
+    async fn infrastructure(&self, _: &[WorkspacePath]) -> Result<String, AnalysisProblem> {
+        Ok(String::new())
+    }
+
     async fn health(&self, _: &[WorkspacePath]) -> Result<String, AnalysisProblem> {
         Ok(String::new())
     }

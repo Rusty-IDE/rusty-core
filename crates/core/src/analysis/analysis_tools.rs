@@ -5,7 +5,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use super::{
-    repo_tools::{Asking, BlastRadius, RepoContext, RepoHealth},
+    repo_tools::{Asking, BlastRadius, InfraMap, RepoContext, RepoHealth},
     ProjectAnalysis,
 };
 use crate::{
@@ -39,7 +39,8 @@ impl ToolSource for AnalysisTools {
         Ok(vec![
             Arc::new(Typed::new(RepoContext(asking.clone()))),
             Arc::new(Typed::new(BlastRadius(asking.clone()))),
-            Arc::new(Typed::new(RepoHealth(asking))),
+            Arc::new(Typed::new(RepoHealth(asking.clone()))),
+            Arc::new(Typed::new(InfraMap(asking))),
         ])
     }
 }

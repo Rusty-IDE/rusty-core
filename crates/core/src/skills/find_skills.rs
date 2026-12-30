@@ -10,13 +10,14 @@ use crate::protocol::{Origin, Reason, Skill, SkillName, WayOfWorking};
 
 const FOLDER: &str = ".rusty/skills";
 
-const BUILT_IN: [&str; 8] = [
+const BUILT_IN: [&str; 9] = [
     include_str!("built_in/build.md"),
     include_str!("built_in/architecture.md"),
     include_str!("built_in/design.md"),
     include_str!("built_in/investigation.md"),
     include_str!("built_in/fix.md"),
     include_str!("built_in/refactor.md"),
+    include_str!("built_in/infrastructure.md"),
     include_str!("built_in/guidelines.md"),
     include_str!("built_in/workflow-author.md"),
 ];

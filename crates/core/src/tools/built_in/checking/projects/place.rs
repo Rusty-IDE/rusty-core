@@ -6,13 +6,14 @@ use ignore::overrides::OverrideBuilder;
 use regex::Regex;
 
 use crate::{
-    protocol::WorkspacePath,
-    tools::{FileError, Files},
+    protocol::{RunScope, WorkspacePath},
+    tools::{FileError, Files, ListQuery},
 };
 
 /// A folder with files that show a technology.
 pub struct Place<'a> {
     files: &'a dyn Files,
+    scope: &'a RunScope,
     /// Where it is.
     pub folder: WorkspacePath,
     /// The files that show the technology.
@@ -25,6 +26,7 @@ impl<'a> Place<'a> {
     /// Reads the files that show the technology. One that cannot be read counts as empty.
     pub async fn read(
         files: &'a dyn Files,
+        scope: &'a RunScope,
         folder: &WorkspacePath,
         found: Vec<WorkspacePath>,
     ) -> Self {
@@ -36,6 +38,7 @@ impl<'a> Place<'a> {
         }
         Self {
             files,
+            scope,
             folder: folder.clone(),
             found,
             text,
@@ -75,9 +78,20 @@ impl<'a> Place<'a> {
 
     async fn exists(&self, folder: &WorkspacePath, file: &str) -> bool {
         match folder.join(file) {
+            Ok(path) if file.ends_with('/') => self.is_folder(path).await,
             Ok(path) => exists(self.files, &path).await,
             Err(_) => false,
         }
+    }
+
+    async fn is_folder(&self, folder: WorkspacePath) -> bool {
+        let query = ListQuery {
+            folder,
+            levels: 1,
+            only: Vec::new(),
+            limit: 1,
+        };
+        self.files.list(&query, self.scope).await.is_ok()
     }
 }
 

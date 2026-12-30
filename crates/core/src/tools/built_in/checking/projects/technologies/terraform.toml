@@ -1,0 +1,13 @@
+# Nothing here reads or changes what runs in the cloud. `terraform test` is not here, because it makes real resources.
+name = "Terraform"
+found_by = ["*.tf", "*.tofu", ".terraform.lock.hcl"]
+# It needs the providers, which `terraform init -backend=false` downloads.
+compile = [{ when = [".terraform/"], run = ["terraform", "validate"] }]
+lint = [{ when = [".tflint.hcl"], run = ["tflint"] }]
+format = ["terraform", "fmt", "-check"]
+
+[[program]]
+name = "terraform"
+when = ["*.tofu", "registry.opentofu.org"]
+when_above = [".opentofu-version"]
+use = ["tofu"]

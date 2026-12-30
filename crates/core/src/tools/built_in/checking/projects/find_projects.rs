@@ -62,6 +62,7 @@ pub async fn projects_with(
     let folders = folders(known, files, near, scope).await?;
     let mut search = Search {
         files,
+        scope,
         folders: &folders,
         wholes: Vec::new(),
         projects: Vec::new(),
@@ -139,6 +140,7 @@ type Found = (WorkspacePath, Option<WorkspacePath>, Vec<Check>);
 
 struct Search<'a> {
     files: &'a dyn Files,
+    scope: &'a RunScope,
     folders: &'a BTreeMap<WorkspacePath, Vec<WorkspacePath>>,
     /// The projects that cover others.
     wholes: Vec<(&'a Technology, Place<'a>)>,
@@ -189,7 +191,7 @@ impl<'a> Search<'a> {
         folder: &WorkspacePath,
         found: Vec<WorkspacePath>,
     ) -> Found {
-        let place = Place::read(self.files, folder, found).await;
+        let place = Place::read(self.files, self.scope, folder, found).await;
         let owner = if place.has(&technology.joins_parent_when).await {
             folder.folder()
         } else {

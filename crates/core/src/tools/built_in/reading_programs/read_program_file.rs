@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     protocol::{Access, RunScope, Timeout, ToolName, ToolOutcome, ToolProblem, WorkspacePath},
-    tools::{ToolAbout, TypedTool},
+    tools::{built_in::project_file::bytes, ToolAbout, TypedTool},
 };
 
 /// The largest file that is read. All of it is in memory while the tool works.
@@ -116,10 +116,11 @@ fn look(
     if needs_find && find.is_empty() {
         return Err("Say with find which function, name or text you mean.".into());
     }
-    let program = open_program(
-        read(project, &arguments.path)?,
-        arguments.architecture.as_deref(),
-    )?;
+    let file = bytes(project, &arguments.path, LARGEST).map_err(|problem| {
+        let hint = "is a folder. In an .app, the program is in Contents/MacOS.";
+        problem.replace("is a folder.", hint)
+    })?;
+    let program = open_program(file, arguments.architecture.as_deref())?;
     match arguments.show {
         View::Overview => Ok(overview(&program)),
         View::Names => Ok(names(&program, find, arguments.skip)),
@@ -127,24 +128,4 @@ fn look(
         View::Code => code(&program, find),
         View::Uses => uses(&program, find, cancel),
     }
-}
-
-/// The bytes of a file in the project. A link must not lead out of it.
-fn read(project: &Path, path: &WorkspacePath) -> Result<Vec<u8>, String> {
-    let name = path.as_str();
-    let problem = |error: std::io::Error| format!("{name}: {error}");
-    let file = project.join(name).canonicalize().map_err(problem)?;
-    if !file.starts_with(project.canonicalize().map_err(problem)?) {
-        return Err(format!("{name} leads out of the workspace."));
-    }
-    let about = file.metadata().map_err(problem)?;
-    if !about.is_file() {
-        return Err(format!(
-            "{name} is a folder. In an .app, the program is in Contents/MacOS."
-        ));
-    }
-    if about.len() > LARGEST {
-        return Err(format!("{name} is larger than 1 GB."));
-    }
-    std::fs::read(file).map_err(problem)
 }

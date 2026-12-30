@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::{
     doc::hcl::{self, Block},
     kind::InfraKind,
+    uses::{self, Uses},
 };
 
 /// A declaration with the file and line it is on.
@@ -25,6 +26,27 @@ pub struct TerraformModule {
     pub data: Vec<Declared>,
     /// `var.x`, `local.x` and `data.t.n` as written in code of this directory.
     pub references: BTreeSet<String>,
+    /// `type.name` of each resource.
+    pub resources: Vec<Declared>,
+    pub outputs: Vec<Declared>,
+    /// The variables without a default. Whoever uses the module has to set them.
+    pub required: BTreeSet<String>,
+    pub calls: Vec<ModuleCall>,
+    /// The names of its providers.
+    pub providers: BTreeSet<String>,
+    /// Where its state is kept, such as `s3`. Only a module that is applied by itself has one.
+    pub state: Option<String>,
+}
+
+/// One use of a module.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleCall {
+    pub name: String,
+    /// As written.
+    pub source: String,
+    pub version: Option<String>,
+    pub path: String,
+    pub line: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +76,8 @@ pub struct InfraGraph {
     pub files: BTreeSet<String>,
     /// Include chains from `includes` of each file that is included: file → files it includes.
     pub include_edges: BTreeMap<String, Vec<String>>,
+    /// Which modules, units and files each file uses.
+    pub uses: Uses,
 }
 
 /// Counts for a repository overview.
@@ -89,7 +113,7 @@ pub fn join(dir: &str, rel: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-fn strip_comments(text: &str) -> String {
+pub(crate) fn strip_comments(text: &str) -> String {
     text.lines()
         .filter(|l| {
             let t = l.trim_start();
@@ -150,6 +174,9 @@ fn declare(module: &mut TerraformModule, path: &str, body: &[Block], attrs: &[hc
         match block.kind.as_str() {
             "variable" => {
                 if let Some(name) = block.labels.first() {
+                    if block.body.attr("default").is_none() {
+                        module.required.insert(name.clone());
+                    }
                     module.variables.push(Declared {
                         name: name.clone(),
                         path: path.to_owned(),
@@ -175,13 +202,54 @@ fn declare(module: &mut TerraformModule, path: &str, body: &[Block], attrs: &[hc
                     });
                 }
             }
+            "resource" => {
+                if let [ty, name] = &block.labels[..] {
+                    module.resources.push(Declared {
+                        name: format!("{ty}.{name}"),
+                        path: path.to_owned(),
+                        line: block.line,
+                    });
+                }
+            }
+            "output" => {
+                module
+                    .outputs
+                    .extend(block.labels.first().map(|name| Declared {
+                        name: name.clone(),
+                        path: path.to_owned(),
+                        line: block.line,
+                    }));
+            }
+            "module" => module.calls.extend(call(path, block)),
+            "provider" => module.providers.extend(block.labels.first().cloned()),
+            "terraform" => {
+                let backend = block.body.blocks_of("backend").next();
+                let cloud = block.body.blocks_of("cloud").next();
+                let state = backend.and_then(|backend| backend.labels.first().cloned());
+                let state = state.or(cloud.map(|_| "HCP Terraform".to_owned()));
+                module.state = module.state.take().or(state);
+            }
             _ => {}
         }
     }
 }
 
+fn call(path: &str, block: &Block) -> Option<ModuleCall> {
+    let text = |name| {
+        let attr = block.body.attr(name)?;
+        Some(attr.literal().unwrap_or(&attr.value).to_owned())
+    };
+    Some(ModuleCall {
+        name: block.labels.first()?.clone(),
+        source: text("source")?,
+        version: text("version"),
+        path: path.to_owned(),
+        line: block.line,
+    })
+}
+
 /// Quoted strings inside an HCL list as written.
-fn strings(value: &str) -> Vec<String> {
+pub(crate) fn strings(value: &str) -> Vec<String> {
     value
         .split('"')
         .enumerate()
@@ -222,7 +290,11 @@ fn find_in_parent(file: &str, name: &str, files: &BTreeSet<String>) -> Option<St
     }
 }
 
-fn include_target(file: &str, expression: &str, files: &BTreeSet<String>) -> Option<String> {
+pub(crate) fn include_target(
+    file: &str,
+    expression: &str,
+    files: &BTreeSet<String>,
+) -> Option<String> {
     if let Some(call) = expression.find("find_in_parent_folders(") {
         let args = &expression[call + "find_in_parent_folders(".len()..];
         let name = strings(args.split(')').next().unwrap_or(""))
@@ -251,6 +323,7 @@ impl InfraGraph {
             files: all_paths.iter().cloned().collect(),
             ..Self::default()
         };
+        let mut terragrunt = BTreeMap::new();
         for (path, text) in files {
             let name = path.rsplit('/').next().unwrap_or(path);
             let kind = crate::kind::classify(path, text);
@@ -260,6 +333,7 @@ impl InfraGraph {
                     let parsed = hcl::parse(text);
                     declare(module, path, &parsed.body.blocks, &parsed.body.attrs);
                     module.references.extend(references(text));
+                    graph.add_uses(path, uses::of_terraform(path, &parsed));
                 }
                 Some(InfraKind::Terragrunt) => {
                     let parsed = hcl::parse(text);
@@ -316,11 +390,47 @@ impl InfraGraph {
                     if name == "terragrunt.hcl" {
                         graph.units.insert(dir, unit);
                     }
+                    terragrunt.insert(*path, (*text, parsed));
                 }
                 _ => {}
             }
         }
+        let units = graph.units.values();
+        let of_units = units.map(|unit| {
+            let used = uses::of_unit(&unit.path, &unit.includes, &terragrunt, &graph.files);
+            (unit.path.clone(), used)
+        });
+        for (path, used) in of_units.collect::<Vec<_>>() {
+            graph.add_uses(&path, used);
+        }
         graph
+    }
+
+    fn add_uses(&mut self, path: &str, used: BTreeSet<String>) {
+        if !used.is_empty() {
+            self.uses.insert(path.to_owned(), used);
+        }
+    }
+
+    /// The files that each file uses. A folder counts as the files of the module or unit in it.
+    pub fn file_uses(&self) -> Vec<(&str, &str)> {
+        let mut in_folder: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for file in self.files.iter().filter(|file| is_part_of_folder(file)) {
+            in_folder.entry(dir_of(file)).or_default().push(file);
+        }
+        let mut all = Vec::new();
+        for (user, used) in &self.uses {
+            for target in used {
+                match self.files.get(target) {
+                    Some(file) => all.push((&**user, &**file)),
+                    None => {
+                        let files = in_folder.get(&**target).into_iter().flatten();
+                        all.extend(files.map(|file| (&**user, *file)));
+                    }
+                }
+            }
+        }
+        all
     }
 
     /// Longest chain of includes starting at `file` (the file itself is depth 0).
@@ -376,6 +486,13 @@ impl InfraGraph {
         };
         self.files.iter().any(|f| f.starts_with(&prefix))
     }
+}
+
+/// Whether whoever uses the folder of this file uses the file.
+fn is_part_of_folder(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let endings = [".tf", ".tofu", ".tf.json"];
+    name == "terragrunt.hcl" || endings.iter().any(|ending| name.ends_with(ending))
 }
 
 /// Strongly connected components with a cycle: more than one node, or a node that depends on
