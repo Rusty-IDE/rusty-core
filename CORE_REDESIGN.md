@@ -844,7 +844,7 @@ understand instead of skills, guides and permissions.
   that the model has less to choose from, not money.
 - The case file sees that evidence was written down, not that it is true.
 - A skill of a downloaded project can hold bad instructions. It cannot replace `build`, and the list marks it.
-- `guidelines` can write the rules, but nothing in the new core checks them yet.
+- The rules of `guidelines` are checked by the app, through `ProjectAnalysis`. An app without an analysis does not check them.
 
 ### What happens to today's profiles
 
