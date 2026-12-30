@@ -1,10 +1,33 @@
-//! The tools of the MCP servers, once the gatekeeper has said which servers a run may use.
+//! The tools of the MCP servers: for the app to show, and for a run once the gatekeeper has said which servers it may use.
 
-use super::{parts::CoreParts, StartError};
+use super::{parts::CoreParts, Core, StartError};
 use crate::{
     mcp::{Offered, Surroundings},
-    protocol::{ContextSelection, PartName, RunEvent, RunPass, Section},
+    protocol::{
+        ContextSelection, McpServer, OfferedTool, PartName, Reason, RunEvent, RunPass, Section,
+    },
 };
+
+impl Core {
+    /// Connects to a server and tells its tools, so that the app can show whether it works. No run is needed.
+    pub async fn mcp_tools(&self, server: &McpServer) -> Result<Vec<OfferedTool>, Reason> {
+        let parts = self.parts();
+        parts.mcp_servers.look(server, &around(parts)).await
+    }
+
+    /// Ends a server that the user removed or turned off. Runs that use it keep it until they are over.
+    pub fn close_mcp_server(&self, name: &str) {
+        self.parts().mcp_servers.close(name);
+    }
+}
+
+fn around(core: &CoreParts) -> Surroundings<'_> {
+    Surroundings {
+        credentials: core.credentials.as_ref(),
+        workspace: &core.workspace,
+        outputs: &core.outputs,
+    }
+}
 
 /// The servers of a run.
 pub(super) struct Servers {
@@ -18,11 +41,7 @@ pub(super) async fn offered_by_servers(
     pass: &RunPass,
     core: &CoreParts,
 ) -> Result<Servers, StartError> {
-    let around = Surroundings {
-        credentials: core.credentials.as_ref(),
-        workspace: &core.workspace,
-        outputs: &core.outputs,
-    };
+    let around = around(core);
     let offered = core.mcp_servers.offer(&pass.mcp_servers, &around).await;
     let mut selection = pass.context.clone();
     if !offered.missing.is_empty() {

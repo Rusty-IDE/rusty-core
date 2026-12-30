@@ -36,3 +36,14 @@ pub enum McpConnection {
         url: String,
     },
 }
+
+/// A tool that a server offers, for the app to show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OfferedTool {
+    /// The name the server gave it.
+    pub name: String,
+    /// What it does, in the words of the server. Often empty.
+    pub about: String,
+    /// Whether it changes nothing, as its server says.
+    pub only_reads: bool,
+}

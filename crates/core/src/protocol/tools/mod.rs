@@ -15,7 +15,7 @@ pub use fact::{
 pub use job::{
     Job, JobId, JobInfo, JobKind, JobResult, JobStatus, JobWork, Jobs, UnknownJob, LONGEST_JOB_WAIT,
 };
-pub use mcp::{McpConnection, McpServer};
+pub use mcp::{McpConnection, McpServer, OfferedTool};
 pub use sub_agents::{AgentAnswer, AgentNotStarted, SubAgents, START_AGENT};
 pub use tool::{Access, Timeout, Tool, ToolCall, ToolOutcome, ToolProblem, ToolSpec};
 pub use tool_runner::{CallDecision, CallOrder, Refusal, ToolRunner};

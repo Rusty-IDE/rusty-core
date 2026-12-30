@@ -2,7 +2,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 use futures::future::join_all;
@@ -12,7 +12,9 @@ use super::{
     mcp_tool::McpTool,
 };
 use crate::{
-    protocol::{Credentials, McpRule, McpTools, Reason, Ruling, Tool, ToolRule},
+    protocol::{
+        Credentials, McpRule, McpServer, McpTools, OfferedTool, Reason, Ruling, Tool, ToolRule,
+    },
     tools::{KeptOutputs, WorkspaceFolder},
 };
 
@@ -55,7 +57,8 @@ impl OpenServers {
         let allowed = rules
             .iter()
             .filter(|rule| !matches!(rule.tools, McpTools::Refused(_)));
-        let reached = allowed.map(|rule| async move { (rule, self.reach(rule, around).await) });
+        let reached =
+            allowed.map(|rule| async move { (rule, self.reach(&rule.server, around).await) });
         let mut offered = Offered::default();
         let mut names = HashSet::new();
         for (rule, reached) in join_all(reached).await {
@@ -83,21 +86,40 @@ impl OpenServers {
         offered
     }
 
+    /// What this server offers, without a run. The connection stays open for the next one.
+    pub async fn look(
+        &self,
+        server: &McpServer,
+        around: &Surroundings<'_>,
+    ) -> Result<Vec<OfferedTool>, Reason> {
+        let (_, tools) = self.reach(server, around).await.map_err(Reason)?;
+        let tools = tools.into_iter().map(|tool| OfferedTool {
+            only_reads: only_reads(&tool),
+            name: tool.name.into(),
+            about: tool.description.unwrap_or_default().into(),
+        });
+        Ok(tools.collect())
+    }
+
+    /// Lets go of a server. It ends when the last run that uses it is over.
+    pub fn close(&self, server: &str) {
+        self.places().remove(server);
+    }
+
     /// The connection to a server and its tools. One that broke, or has other settings now, is opened again.
     async fn reach(
         &self,
-        rule: &McpRule,
+        server: &McpServer,
         around: &Surroundings<'_>,
     ) -> Result<(Arc<Connection>, Vec<rmcp::model::Tool>), String> {
         let mut secrets = Vec::new();
-        for (name, credential) in &rule.server.credentials {
+        for (name, credential) in &server.credentials {
             let secret = around.credentials.get(credential).await;
             secrets.push((name.clone(), secret.map_err(|error| error.to_string())?));
         }
-        let server = rule.server.clone();
+        let place = self.place(&server.name);
+        let server = server.clone();
         let settings = Settings { server, secrets };
-
-        let place = self.place(&rule.server.name);
         let mut open = place.lock().await;
         if let Some(known) = open.as_ref().filter(|known| known.is_for(&settings)) {
             if let Ok(tools) = known.tools().await {
@@ -122,20 +144,27 @@ impl OpenServers {
     }
 
     fn place(&self, server: &str) -> Place {
-        let mut places = self.places.lock().unwrap_or_else(PoisonError::into_inner);
-        places.entry(server.to_owned()).or_default().clone()
+        self.places().entry(server.to_owned()).or_default().clone()
+    }
+
+    fn places(&self) -> MutexGuard<'_, HashMap<String, Place>> {
+        self.places.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-/// Whether a run may use a tool. One that does not say that it only reads counts as writing.
-fn ruling(tool: &rmcp::model::Tool, allowed: &McpTools) -> Ruling {
+/// One that does not say that it only reads counts as writing.
+fn only_reads(tool: &rmcp::model::Tool) -> bool {
     let about = tool.annotations.as_ref();
-    let only_reads = about.and_then(|about| about.read_only_hint) == Some(true);
+    about.and_then(|about| about.read_only_hint) == Some(true)
+}
+
+/// Whether a run may use a tool.
+fn ruling(tool: &rmcp::model::Tool, allowed: &McpTools) -> Ruling {
     match allowed {
         McpTools::All => Ruling::Allowed {
             without: Vec::new(),
         },
-        McpTools::OnlyReading if only_reads => Ruling::Allowed {
+        McpTools::OnlyReading if only_reads(tool) => Ruling::Allowed {
             without: Vec::new(),
         },
         McpTools::OnlyReading => Ruling::Refused(Reason::new(

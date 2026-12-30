@@ -35,6 +35,10 @@ impl Core {
         Self { parts }
     }
 
+    pub(super) fn parts(&self) -> &CoreParts {
+        &self.parts
+    }
+
     /// Adds the models of a provider, or replaces the one with this name, such as when the user changed the address of a server.
     /// A run that works now keeps the model it has.
     pub fn connect(&self, integration: Arc<dyn Integration>) {

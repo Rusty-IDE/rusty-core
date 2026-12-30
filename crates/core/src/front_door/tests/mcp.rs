@@ -40,3 +40,30 @@ async fn a_run_uses_their_tools_and_goes_on_without_a_broken_one() {
     assert_eq!(inputs[0].instructions, inputs[2].instructions);
     assert_eq!(inputs[0].tools, inputs[2].tools);
 }
+
+#[tokio::test]
+async fn the_app_can_see_what_a_server_offers_and_let_go_of_it() {
+    let bench = bench(Vec::new());
+    let notes = script_server("notes", "works");
+    let started = || {
+        let started = bench.text("started").unwrap_or_default();
+        started.lines().count()
+    };
+    let tools = bench.core.mcp_tools(&notes).await.expect("it works");
+    let reads: Vec<_> = tools
+        .iter()
+        .map(|tool| (&*tool.name, tool.only_reads))
+        .collect();
+    assert_eq!(reads, [("write", false), ("look", true), ("look", false)]);
+    assert_eq!(tools[0].about, "Writes a note.");
+    bench.core.mcp_tools(&notes).await.expect("it works");
+    assert_eq!(started(), 1, "it is still open");
+    bench.core.close_mcp_server("notes");
+    bench.core.mcp_tools(&notes).await.expect("it works");
+    assert_eq!(started(), 2);
+
+    let broken = script_server("broken", "broken");
+    let why = bench.core.mcp_tools(&broken).await;
+    let why = why.expect_err("it does not work").0;
+    assert!(why.contains("is wrong"), "{why}");
+}

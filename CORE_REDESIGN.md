@@ -1194,6 +1194,8 @@ servers of the user.
 - **Connections stay open** for the next message. One that broke, or has other settings now, is opened again.
 - **A server that does not work does not stop the run.** The event `ServerMissing` tells the user why, and the model reads which one
   is missing.
+- **The app can look at a server without a run.** `Core::mcp_tools` connects and tells the tools, and the next message uses the same
+  connection.
 - **Variables and headers are all secrets.** The pass is saved with their names only.
 - **A call that broke off is never repeated,** because the server may have done it. The model is told to look first.
 
@@ -1203,7 +1205,7 @@ servers of the user.
 - Undo does not reach what a server did.
 - Every tool costs tokens in each request. A server with many tools makes each one dearer.
 - A server that does not answer holds up every message for up to 30 seconds, and Stop works only after that.
-- A server the user removed runs until the app closes.
+- A server the user removed runs until the app closes, unless the app calls `Core::close_mcp_server`.
 - A key inside the arguments of a program or an address is saved with the pass.
 - No signing in with OAuth, no WebSocket, no questions of a server to the user, and pictures are only mentioned.
 

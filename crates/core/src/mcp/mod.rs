@@ -23,7 +23,7 @@
 //! - Whether a tool only reads is what its server says.
 //! - Every tool costs tokens in each request, also when it is not needed.
 //! - A server that does not answer holds up each message until the time to connect is over.
-//! - A server the user removed keeps running until the app closes.
+//! - A server the user removed keeps running until the app closes, unless the app says so with `Core::close_mcp_server`.
 //! - No signing in with OAuth, no WebSocket, and no questions of a server to the user.
 
 mod connection;
