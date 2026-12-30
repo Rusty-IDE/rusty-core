@@ -5,7 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-use crate::protocol::{Effort, ModelInput, ModelName, Reply, RunScope, Tokens};
+use crate::protocol::{Effort, ModelInput, ModelName, Reply, RunScope, Timestamp, Tokens};
 
 /// A model that can be asked.
 ///
@@ -98,6 +98,12 @@ pub enum ModelError {
     RateLimited {
         /// How long the provider asks us to wait.
         retry_after: Option<Duration>,
+    },
+    /// The limit of the provider is reached, such as that of a subscription. Waiting is too long for a run.
+    #[error("the limit of the provider is reached")]
+    UsedUp {
+        /// When it starts again, if the provider says so.
+        until: Option<Timestamp>,
     },
     /// The input is too long for the model.
     #[error("the input does not fit the model")]

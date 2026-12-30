@@ -2,12 +2,13 @@
 
 use std::{sync::LazyLock, time::Duration};
 
+use chrono::DateTime;
 use regex::Regex;
 use serde_json::Value;
 
 use crate::{
     models::{Adjustments, HiddenThinking, JsonForm, ThinkingForm, WireFailure},
-    protocol::{Detail, ModelError, Tokens},
+    protocol::{Detail, ModelError, Timestamp, Tokens},
 };
 
 /// A failed request in our terms.
@@ -66,6 +67,7 @@ struct Problem<'a> {
     kind: &'a str,
     message: Option<&'a str>,
     resets_in: Option<Duration>,
+    resets_at: Option<Timestamp>,
 }
 
 impl<'a> Problem<'a> {
@@ -84,6 +86,9 @@ impl<'a> Problem<'a> {
                 .unwrap_or_default(),
             message: text("message").or_else(|| text("detail")),
             resets_in: error["resets_in_seconds"].as_u64().map(Duration::from_secs),
+            resets_at: error["resets_at"]
+                .as_i64()
+                .and_then(|at| DateTime::from_timestamp(at, 0)),
         }
     }
 }
@@ -100,11 +105,18 @@ fn known(said: &Value) -> Option<ModelError> {
             Some(window_full(message))
         }
         _ if message.contains("prompt is too long") => Some(window_full(message)),
-        "usage_limit_reached" | "rate_limit_exceeded" => Some(ModelError::RateLimited {
-            retry_after: problem.resets_in,
-        }),
+        "usage_limit_reached" | "quota_exceeded" if problem.resets_in.is_none() => {
+            Some(ModelError::UsedUp {
+                until: problem.resets_at,
+            })
+        }
+        "usage_limit_reached" | "quota_exceeded" | "rate_limit_exceeded" => {
+            Some(ModelError::RateLimited {
+                retry_after: problem.resets_in,
+            })
+        }
         "model_not_found" | "model_not_supported" => Some(ModelError::ModelNotAvailable(detail())),
-        "insufficient_quota" | "quota_exceeded" | "usage_not_included" | "invalid_prompt" => {
+        "insufficient_quota" | "usage_not_included" | "invalid_prompt" => {
             Some(ModelError::BadRequest(detail()))
         }
         _ if message.contains("model is not supported") => {

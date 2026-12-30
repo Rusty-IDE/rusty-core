@@ -165,6 +165,13 @@ pub enum RunOutcome {
     LimitReached(Reason),
     /// A watcher stopped it, because it made no progress.
     Stopped(Reason),
+    /// The provider accepts nothing more for now. The next message goes on with the work.
+    UsedUp {
+        /// The reason, for people.
+        why: Reason,
+        /// When it starts again, if the provider says so.
+        until: Option<Timestamp>,
+    },
     /// Something broke and the run could not continue.
     Failed(Reason),
     /// The app stopped in the middle, so nobody knows how far the last work got. Written afterwards.

@@ -12,10 +12,10 @@ use crate::{
     },
 };
 
-/// The report on an input. `last` is the input before it in this run.
+/// The report on an input, with its size and how much the model accepts. `last` is the input before it in this run.
 pub(in crate::context) fn build_report(
     fixed: FixedParts,
-    total: Tokens,
+    (total, window): (Tokens, Tokens),
     compaction: Option<&Compaction>,
     last: Option<&ModelInput>,
     now: &ModelInput,
@@ -35,6 +35,7 @@ pub(in crate::context) fn build_report(
     BuildReport {
         parts,
         total,
+        window,
         changed: last.map_or_else(Vec::new, |last| changed(last, now)),
     }
 }

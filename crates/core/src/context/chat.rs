@@ -133,7 +133,7 @@ impl ConversationContext for Chat {
             cache_key: self.open.conversation,
         };
         let last = self.last.as_ref().map(|last| &last.input);
-        let report = build_report(fixed, size, self.compaction(), last, &input);
+        let report = build_report(fixed, (size, window), self.compaction(), last, &input);
         self.last = Some(Last {
             input: input.clone(),
             size,

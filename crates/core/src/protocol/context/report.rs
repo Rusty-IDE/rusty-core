@@ -25,6 +25,9 @@ pub struct BuildReport {
     /// The size of the whole input: what the provider last counted, and an estimate of what was added since. The sizes
     /// of the parts are all estimates, so their sum can be different.
     pub total: Tokens,
+    /// How much the model accepts at once. 0 in runs from before this was saved.
+    #[serde(default)]
+    pub window: Tokens,
     /// The parts that differ from the previous input. A change before the history breaks the cache.
     pub changed: Vec<PartName>,
 }

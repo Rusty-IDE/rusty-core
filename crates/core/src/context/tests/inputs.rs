@@ -89,7 +89,11 @@ async fn the_size_is_what_the_provider_said_and_what_came_after() {
         user(&"x".repeat(35)),
     ])
     .await;
-    assert_eq!(talk.next().await.report.total, Tokens(40_010));
+    let report = talk.next().await.report;
+    assert_eq!(
+        (report.total, report.window),
+        (Tokens(40_010), Tokens(100_000))
+    );
     let Entry::Reply(mut reply) = says_after("", 50_000) else {
         unreachable!("it is a reply")
     };

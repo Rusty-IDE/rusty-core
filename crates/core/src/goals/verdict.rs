@@ -16,9 +16,10 @@ pub(crate) fn understood(
         }
         RunOutcome::Completed { .. } => {}
         RunOutcome::Cancelled => return Err(Reason::new("the review was stopped")),
-        RunOutcome::LimitReached(why) | RunOutcome::Stopped(why) | RunOutcome::Failed(why) => {
-            return Err(why)
-        }
+        RunOutcome::LimitReached(why)
+        | RunOutcome::Stopped(why)
+        | RunOutcome::UsedUp { why, .. }
+        | RunOutcome::Failed(why) => return Err(why),
         RunOutcome::Interrupted => return Err(Reason::new("the review broke off")),
     }
     let lines: Vec<_> = text.trim().lines().collect();

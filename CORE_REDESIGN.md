@@ -722,6 +722,8 @@ the kind of data `keep` is for.
   OpenAI's Responses API. So Copilot's bridge picks one of the three for each model.
 - **An integration reports errors in our terms,** such as rate limited, sign-in needed, window full or
   temporary. `Retrying` decides whether to try again, always from the beginning.
+- **A limit of the provider ends the run, and says when it starts again.** `Retrying` sits out at most 60 seconds. After
+  that the run ends as `UsedUp`, with a real time when the provider names one, so the app can go on by itself then.
 - **Every bridge passes the same contract tests:** recorded provider data goes in, and the same events must
   come out. They cover text, thinking, tool calls, broken tool JSON, cancel, early end, stop reasons, errors
   and usage.

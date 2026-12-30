@@ -83,7 +83,19 @@ async fn it_gives_up_when_waiting_cannot_help() {
     let (result, seconds) = tried(vec![temporary(), temporary(), temporary()]).await;
     assert_eq!((result, seconds), (Err(temporary()), 10));
     let (result, seconds) = tried(vec![limited(61)]).await;
-    assert_eq!((result, seconds), (Err(limited(61)), 0));
+    let until = |seconds| Some(Watch::database().1.now() + Duration::from_secs(seconds));
+    let used_up = |seconds| {
+        Err(ModelError::UsedUp {
+            until: until(seconds),
+        })
+    };
+    assert_eq!((result, seconds), (used_up(61), 0));
+    // A provider that asks for one short wait after the other.
+    let (result, seconds) = tried(vec![limited(5), limited(5), limited(5)]).await;
+    assert_eq!((result, seconds), (used_up(5), 10));
+    let endless = ModelError::UsedUp { until: None };
+    let (result, seconds) = tried(vec![limited(u64::MAX)]).await;
+    assert_eq!((result, seconds), (Err(endless), 0));
     let (result, seconds) = tried(vec![ModelError::SignInNeeded]).await;
     assert_eq!((result, seconds), (Err(ModelError::SignInNeeded), 0));
 }

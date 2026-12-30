@@ -75,7 +75,10 @@ fn result(AgentAnswer { outcome, text }: AgentAnswer, scope: &RunScope) -> ToolO
             return ToolOutcome::Stopped { facts: Vec::new() }
         }
         RunOutcome::Cancelled => "the user stopped it".into(),
-        RunOutcome::LimitReached(why) | RunOutcome::Stopped(why) | RunOutcome::Failed(why) => why.0,
+        RunOutcome::LimitReached(why)
+        | RunOutcome::Stopped(why)
+        | RunOutcome::UsedUp { why, .. }
+        | RunOutcome::Failed(why) => why.0,
         RunOutcome::Interrupted => "it broke off".into(),
     };
     let last = match text.trim() {

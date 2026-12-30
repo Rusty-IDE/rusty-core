@@ -3,6 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
+use chrono::TimeDelta;
 use tokio::time::sleep;
 
 use crate::protocol::{
@@ -14,7 +15,7 @@ use crate::protocol::{
 const ATTEMPTS: u32 = 3;
 
 /// The longest wait a provider may ask for. A subscription that is used up says hours or days. The run then ends, and
-/// tells the user when to go on.
+/// says when it can go on.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
 
 /// The wait before the second attempt, when the provider names none. Each later one is four times as long.
@@ -54,6 +55,19 @@ impl Retrying {
         scope.live.send(again);
         cancelled
     }
+
+    /// The user can wait longer than a run. So they are told until when.
+    fn given_up(&self, error: ModelError) -> ModelError {
+        let ModelError::RateLimited {
+            retry_after: Some(wait),
+        } = error
+        else {
+            return error;
+        };
+        let wait = TimeDelta::from_std(wait).ok();
+        let until = wait.and_then(|wait| self.clock.now().checked_add_signed(wait));
+        ModelError::UsedUp { until }
+    }
 }
 
 #[async_trait]
@@ -66,11 +80,12 @@ impl Model for Retrying {
         let mut attempt = 1;
         loop {
             let error = match self.model.reply(input, scope).await {
-                Err(error) if attempt < ATTEMPTS => error,
+                Err(error) => error,
                 done => return done,
             };
-            let Some(wait) = wait_after(&error, attempt) else {
-                return Err(error);
+            let wait = wait_after(&error, attempt).filter(|_| attempt < ATTEMPTS);
+            let Some(wait) = wait else {
+                return Err(self.given_up(error));
             };
             if self.wait(wait, &error, scope).await {
                 return Err(ModelError::Cancelled);
@@ -90,6 +105,7 @@ fn wait_after(error: &ModelError, attempt: u32) -> Option<Duration> {
         }
         ModelError::Temporary(_) => Some(usual),
         ModelError::SignInNeeded
+        | ModelError::UsedUp { .. }
         | ModelError::WindowFull { .. }
         | ModelError::ModelNotAvailable(_)
         | ModelError::BadRequest(_)

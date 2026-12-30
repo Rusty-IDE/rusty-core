@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use chrono::DateTime;
 use serde_json::{json, Value};
 
 use super::info;
@@ -53,6 +54,13 @@ fn a_refused_request_says_what_to_do() {
         error(&status(429, limit)),
         ModelError::RateLimited { retry_after }
     );
+    let limit = r#"{"error":{"type":"usage_limit_reached","resets_at":1798650300}}"#;
+    let until = DateTime::from_timestamp(1_798_650_300, 0);
+    assert!(until.is_some());
+    assert_eq!(error(&status(429, limit)), ModelError::UsedUp { until });
+    let month = r#"{"error":{"code":"quota_exceeded","message":"no quota"}}"#;
+    let until = None;
+    assert_eq!(error(&status(402, month)), ModelError::UsedUp { until });
     let missing = r#"{"detail":"The 'x' model is not supported when using Codex."}"#;
     assert!(matches!(
         error(&status(400, missing)),

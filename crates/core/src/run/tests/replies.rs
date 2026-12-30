@@ -1,9 +1,9 @@
 //! What each kind of reply does.
 
-use std::time::Duration;
-
 use super::support::{bench, calls, ends_with, fails, says, Turn};
-use crate::protocol::{Detail, ModelError, Reason, RunOutcome, StopReason, Tokens, TooLong};
+use crate::protocol::{
+    Clock, Detail, ModelError, Reason, RunOutcome, StopReason, SystemClock, Tokens, TooLong,
+};
 
 fn cut_off(text: &str, names: &[&str]) -> Turn {
     ends_with(text, names, StopReason::OutputLimit)
@@ -109,9 +109,6 @@ async fn an_input_that_is_too_long_is_shortened_three_times() {
 #[tokio::test(start_paused = true)]
 async fn a_model_that_does_not_go_on_ends_the_run_with_the_reason() {
     let ends = |stop| ends_with("text", &["edit"], stop);
-    let rate = |seconds| ModelError::RateLimited {
-        retry_after: Some(Duration::from_secs(seconds)),
-    };
     let detail = Detail {
         text: "no such model".into(),
     };
@@ -121,11 +118,6 @@ async fn a_model_that_does_not_go_on_ends_the_run_with_the_reason() {
             ends(StopReason::Other("odd".into())),
             "the model stopped for this reason: odd",
         ),
-        (
-            fails(rate(12_268)),
-            "too many requests; try again in 3 h 25 min",
-        ),
-        (fails(rate(61)), "too many requests; try again in 2 min"),
         (
             fails(ModelError::RateLimited { retry_after: None }),
             "too many requests",
@@ -140,6 +132,15 @@ async fn a_model_that_does_not_go_on_ends_the_run_with_the_reason() {
     }
     let seen = bench().run(vec![fails(ModelError::Cancelled)]).await;
     assert_eq!(seen.end.outcome, RunOutcome::Cancelled);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_provider_that_is_used_up_ends_the_run_with_the_time() {
+    let until = Some(SystemClock.now());
+    let turns = vec![calls(&["edit"]), fails(ModelError::UsedUp { until })];
+    let why = Reason::new("the limit of the provider is reached");
+    let seen = bench().run(turns).await;
+    assert_eq!(seen.end.outcome, RunOutcome::UsedUp { why, until });
 }
 
 #[tokio::test(start_paused = true)]

@@ -140,7 +140,10 @@ fn in_words(outcome: RunOutcome) -> Reason {
     match outcome {
         RunOutcome::Completed { .. } => Reason::new("the work was finished"),
         RunOutcome::Cancelled => Reason::new("the user stopped it"),
-        RunOutcome::LimitReached(why) | RunOutcome::Stopped(why) | RunOutcome::Failed(why) => why,
+        RunOutcome::LimitReached(why)
+        | RunOutcome::Stopped(why)
+        | RunOutcome::UsedUp { why, .. }
+        | RunOutcome::Failed(why) => why,
         RunOutcome::Interrupted => Reason::new("it broke off in the middle"),
     }
 }

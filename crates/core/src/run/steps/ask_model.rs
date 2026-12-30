@@ -1,7 +1,5 @@
 //! Step 2: ask the model.
 
-use std::time::Duration;
-
 use crate::{
     protocol::{
         CallId, Entry, ModelError, ModelInput, Reason, Reply, RunEvent, RunOutcome, RunScope,
@@ -43,6 +41,7 @@ enum Meaning {
 /// | Refused, or a reason we do not know | The run fails with that reason |
 /// | The input was too long | The first step makes a shorter one, at most 3 times in a row |
 /// | The user stopped the run | Keep the part that arrived |
+/// | The limit of the provider is reached | The run ends, and says when the provider starts again |
 /// | Any other error | The run fails |
 ///
 /// After two replies in a row that were cut off or empty the run fails. A good reply starts the count again.
@@ -164,11 +163,12 @@ fn after_error(error: &ModelError, state: &mut RunState) -> Next {
     }
     let outcome = match error {
         ModelError::Cancelled => RunOutcome::Cancelled,
-        ModelError::RateLimited {
-            retry_after: Some(wait),
-        } => failed(&format!("{error}; try again in {}", in_words(*wait))),
+        ModelError::UsedUp { until } => RunOutcome::UsedUp {
+            why: Reason::new(error.to_string()),
+            until: *until,
+        },
         ModelError::SignInNeeded
-        | ModelError::RateLimited { retry_after: None }
+        | ModelError::RateLimited { .. }
         | ModelError::WindowFull { .. }
         | ModelError::Temporary(_)
         | ModelError::ModelNotAvailable(_)
@@ -177,14 +177,6 @@ fn after_error(error: &ModelError, state: &mut RunState) -> Next {
         | ModelError::Blocked(_) => failed(&error.to_string()),
     };
     Next::Finish(outcome)
-}
-
-fn in_words(wait: Duration) -> String {
-    let minutes = wait.as_secs().div_ceil(60);
-    match (minutes / 60, minutes % 60) {
-        (0, minutes) => format!("{minutes} min"),
-        (hours, minutes) => format!("{hours} h {minutes} min"),
-    }
 }
 
 fn failed(why: &str) -> RunOutcome {

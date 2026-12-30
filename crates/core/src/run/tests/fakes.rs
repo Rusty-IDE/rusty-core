@@ -125,6 +125,7 @@ impl ConversationContext for FakeContext {
         let report = BuildReport {
             parts: Vec::new(),
             total: Tokens(1),
+            window: Tokens(100),
             changed: Vec::new(),
         };
         Ok(BuiltInput {
