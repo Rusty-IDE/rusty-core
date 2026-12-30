@@ -30,6 +30,7 @@ mod events;
 mod leases;
 mod load_chat;
 mod old_chats;
+mod run_list;
 mod run_summary;
 #[cfg(test)]
 mod tests;

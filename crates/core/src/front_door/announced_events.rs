@@ -5,7 +5,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use crate::{
-    protocol::{EventStore, RunEvent, RunId, SavedEvent, Sequence, StoreError, Update},
+    protocol::{EventStore, RunEvent, RunId, RunSummary, SavedEvent, Sequence, StoreError, Update},
     session::ActiveRuns,
 };
 
@@ -26,5 +26,9 @@ impl EventStore for AnnouncedEvents {
 
     async fn read(&self, run: RunId, after: Sequence) -> Result<Vec<SavedEvent>, StoreError> {
         self.store.read(run, after).await
+    }
+
+    async fn runs(&self) -> Result<Vec<RunSummary>, StoreError> {
+        self.store.runs().await
     }
 }

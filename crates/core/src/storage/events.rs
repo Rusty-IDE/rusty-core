@@ -6,11 +6,13 @@ use rusqlite::{params, OptionalExtension, Transaction};
 use super::{
     database::{from_json, kind_of, problem, text_of, time_in, to_json},
     load_chat::rows,
+    run_list::runs,
     run_summary::update_run,
     Database,
 };
 use crate::protocol::{
-    EventStore, RunEvent, RunId, SavedEvent, Sequence, StoreError, Timestamp, CURRENT_FORMAT,
+    EventStore, RunEvent, RunId, RunSummary, SavedEvent, Sequence, StoreError, Timestamp,
+    CURRENT_FORMAT,
 };
 
 #[async_trait]
@@ -61,6 +63,10 @@ impl EventStore for Database {
             found.into_iter().map(event).collect()
         })
         .await
+    }
+
+    async fn runs(&self) -> Result<Vec<RunSummary>, StoreError> {
+        self.transaction(|db, _| runs(db)).await
     }
 }
 

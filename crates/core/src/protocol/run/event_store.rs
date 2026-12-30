@@ -2,7 +2,7 @@
 
 use async_trait::async_trait;
 
-use crate::protocol::{RunEvent, RunId, SavedEvent, Sequence};
+use crate::protocol::{ConversationId, RunEvent, RunId, SavedEvent, Sequence, Timestamp, Usage};
 
 /// Keeps the events of every run.
 ///
@@ -22,6 +22,36 @@ pub trait EventStore: Send + Sync {
 
     /// The events after `after`, oldest first. An unknown run has none.
     async fn read(&self, run: RunId, after: Sequence) -> Result<Vec<SavedEvent>, StoreError>;
+
+    /// Every run of the project, those of sub-agents included, the last one first.
+    async fn runs(&self) -> Result<Vec<RunSummary>, StoreError>;
+}
+
+/// A run as shown in a list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunSummary {
+    /// The run.
+    pub run: RunId,
+    /// The chat it belongs to.
+    pub conversation: ConversationId,
+    /// The chat that started it, for a sub-agent.
+    pub parent: Option<ConversationId>,
+    /// The message it began with. Empty when there is none, such as in a run that was refused.
+    pub task: String,
+    /// The provider and the model, as `provider/model`. `None` until one was picked.
+    pub model: Option<String>,
+    /// When it began.
+    pub started: Timestamp,
+    /// When it was over. `None` while it works, or when the app was closed meanwhile.
+    pub ended: Option<Timestamp>,
+    /// How it ended: `Rejected`, or the name of a [`RunOutcome`](crate::protocol::RunOutcome).
+    pub outcome: Option<String>,
+    /// How often the model of the run was asked.
+    pub model_calls: u64,
+    /// How many tools it used, refused ones included.
+    pub tool_calls: u64,
+    /// What it used, without its sub-agents. Thinking is not known apart, and no cost means that no provider said one.
+    pub usage: Usage,
 }
 
 /// Saving or loading failed.

@@ -13,7 +13,8 @@ use crate::{
     models::{Freshness, Integration, ModelList, Quota},
     protocol::{
         ConversationId, CredentialName, EntryNumber, IntegrationName, ModelError, Reason,
-        Rejection, RunId, SavedEntry, SavedEvent, Sequence, SkillName, StoreError, WorkNotes,
+        Rejection, RunId, RunSummary, SavedEntry, SavedEvent, Sequence, SkillName, StoreError,
+        WorkNotes,
     },
     recipe::Recipe,
     session::{close_broken_runs, DeleteError, LeaseError},
@@ -204,6 +205,11 @@ impl Core {
     /// The saved events of a run after `after`, also when the run is over.
     pub async fn events(&self, run: RunId, after: Sequence) -> Result<Vec<SavedEvent>, StoreError> {
         self.parts.stores.events.read(run, after).await
+    }
+
+    /// Every run of the project, those of sub-agents included, the last one first.
+    pub async fn runs(&self) -> Result<Vec<RunSummary>, StoreError> {
+        self.parts.stores.events.runs().await
     }
 }
 

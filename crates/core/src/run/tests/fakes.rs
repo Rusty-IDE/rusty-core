@@ -13,9 +13,9 @@ use crate::protocol::{
     Abilities, AgentAnswer, AgentNotStarted, AskedBy, BuildReport, BuiltInput, CallDecision,
     CallOrder, Clock, CompactionReport, ContextError, ConversationContext, Entry, EventStore,
     HistoryItem, InputRequest, Model, ModelError, ModelInfo, ModelInput, ModelName, Reason,
-    Refusal, Reply, ReplySettings, RunEvent, RunId, RunScope, SavedEvent, Sequence, StoreError,
-    SubAgents, Timestamp, Tokens, TooLong, ToolArguments, ToolCall, ToolCallRequest, ToolName,
-    ToolOutcome, ToolRunner, ToolSpec,
+    Refusal, Reply, ReplySettings, RunEvent, RunId, RunScope, RunSummary, SavedEvent, Sequence,
+    StoreError, SubAgents, Timestamp, Tokens, TooLong, ToolArguments, ToolCall, ToolCallRequest,
+    ToolName, ToolOutcome, ToolRunner, ToolSpec,
 };
 
 /// What happened, in order and by all parts, as short lines.
@@ -160,6 +160,10 @@ impl EventStore for FakeEvents {
     }
 
     async fn read(&self, _: RunId, _: Sequence) -> Result<Vec<SavedEvent>, StoreError> {
+        Ok(Vec::new())
+    }
+
+    async fn runs(&self) -> Result<Vec<RunSummary>, StoreError> {
         Ok(Vec::new())
     }
 }

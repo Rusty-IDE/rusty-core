@@ -10,7 +10,8 @@ use crate::{
     protocol::{
         Action, Answer, AnsweredBy, Approval, ApprovalAnswer, ApprovalRequest, ApprovalSource,
         Approver, AskUser, ConversationId, EventStore, Grant, Host, Question, Reason, Risk,
-        RunEvent, RunId, RunScope, SavedEvent, Sequence, StepEnd, StoreError, Timestamp,
+        RunEvent, RunId, RunScope, RunSummary, SavedEvent, Sequence, StepEnd, StoreError,
+        Timestamp,
     },
     test_support::{command, run_scope},
 };
@@ -62,6 +63,10 @@ impl EventStore for Events {
     }
 
     async fn read(&self, _: RunId, _: Sequence) -> Result<Vec<SavedEvent>, StoreError> {
+        Ok(Vec::new())
+    }
+
+    async fn runs(&self) -> Result<Vec<RunSummary>, StoreError> {
         Ok(Vec::new())
     }
 }

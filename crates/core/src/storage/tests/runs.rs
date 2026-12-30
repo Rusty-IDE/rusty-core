@@ -2,11 +2,12 @@
 
 use uuid::Uuid;
 
-use super::{CHAT, OTHER, RUN};
+use super::{talk, CHAT, OTHER, RUN};
 use crate::{
+    context::conversation::{ChatKind, ConversationStore},
     protocol::{
-        Cost, EventStore, Level, ModelPick, Reason, Rejection, RunEvent, RunId, RunOutcome,
-        Sequence, StopReason, Tokens, Usage,
+        CallId, Clock, Cost, EventStore, Level, ModelPick, Reason, Rejection, RunEvent, RunId,
+        RunOutcome, RunSummary, Sequence, StopReason, Tokens, Usage,
     },
     session::{LeaseError, LeaseStore, LEASE_TIME, RENEW_EVERY},
     storage::Database,
@@ -116,4 +117,55 @@ async fn one_run_has_a_chat_until_its_lease_ends() {
     assert!(db.take(CHAT, RUN).await.is_err(), "the other run has it");
     db.release(taken).await.expect("it works");
     db.take(CHAT, RUN).await.expect("it is free");
+}
+
+/// A run that used two tools and was stopped, and one of a sub-agent that still works.
+async fn two_runs(db: &Database, watch: &Watch) {
+    talk(db, CHAT, &["do it", "and this"]).await;
+    let begun = db.begin(OTHER, ChatKind::SubAgentOf(CHAT)).await;
+    begun.expect("it works");
+    db.take(CHAT, RUN).await.expect("it is free");
+    let used = RunEvent::ToolFinished {
+        call: CallId("a".into()),
+        facts: vec![],
+    };
+    let asked = RunEvent::ToolsAskedModel { usage: usage() };
+    let end = RunEvent::Finished(RunOutcome::Cancelled);
+    for event in [&used, &used, &asked, &end] {
+        db.append(RUN, event).await.expect("it works");
+    }
+    watch.pass(RENEW_EVERY);
+    db.take(OTHER, LATER).await.expect("it is free");
+    let saved = db.append(LATER, &RunEvent::Paused).await;
+    saved.expect("it works");
+}
+
+#[tokio::test]
+async fn runs_are_listed_with_their_message_and_what_they_used() {
+    let (db, watch) = Watch::database();
+    let started = watch.now();
+    two_runs(&db, &watch).await;
+    let runs = db.runs().await.expect("it works");
+    let [helper, run] = runs.as_slice() else {
+        panic!("{runs:?}")
+    };
+    assert_eq!((helper.run, helper.parent), (LATER, Some(CHAT)));
+    assert_eq!((helper.ended, helper.task.as_str()), (None, ""));
+    let expected = RunSummary {
+        run: RUN,
+        conversation: CHAT,
+        parent: None,
+        task: "do it".into(),
+        model: None,
+        started,
+        ended: Some(started),
+        outcome: Some("Cancelled".into()),
+        model_calls: 0,
+        tool_calls: 2,
+        usage: Usage {
+            output: Some(Tokens(0)),
+            ..usage()
+        },
+    };
+    assert_eq!(*run, expected);
 }

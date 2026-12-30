@@ -228,6 +228,7 @@ therefore belongs to one project.
   never saved, only its build report.
 - **`runs` has a row for each run,** with model, tokens, cost, times and outcome, updated together with its events. What a
   sub-agent used is in its own row, and in the event `AgentFinished` of its parent, which counts it for its limits.
+  `Core::runs` lists them for the app, with the first message of each. The rest is in `Core::events` and `Core::chat`.
 - **`Database` is the only implementation** of all four stores. Tests use it in memory.
 - **A run gets its row with its first event.** Its lease says which chat it belongs to, so the front door takes the lease first.
 - **`close_broken_runs`** takes the lease again under the run's own id. If saving the ending fails, the next call tries again.
