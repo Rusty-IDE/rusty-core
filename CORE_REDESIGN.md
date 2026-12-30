@@ -1243,7 +1243,7 @@ chooses its core, and the choice is fixed after the first message. The current c
 - Changing the provider in a chat keeps the conversation, but loses the cache and the hidden thinking.
 - The cards of sub-agents go away with the next message, and one helper cannot be stopped alone.
 - In a chat with a pin on an undone message, the model still sees that message, because pins always count.
-- The Observability page does not show these runs.
+- The Observability page of the old app does not show these runs. The new app has a Runs tab for them.
 - When a reply starts again after a lost connection, and the user sent a message in the middle of it, the half
   above that message stays on the screen.
 
