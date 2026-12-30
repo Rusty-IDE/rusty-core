@@ -11,7 +11,7 @@ use crate::{
     test_support::new_folder,
 };
 
-const BUILT_IN: [&str; 9] = [
+const BUILT_IN: [&str; 10] = [
     "build",
     "architecture",
     "design",
@@ -21,6 +21,7 @@ const BUILT_IN: [&str; 9] = [
     "infrastructure",
     "guidelines",
     "workflow-author",
+    "spec",
 ];
 
 const REVIEW: &str = "---\nname: review\ndescription: Looks for mistakes.\n---\nRead the change.\n";
@@ -57,12 +58,12 @@ fn a_project_without_skills_has_the_built_in_ones() {
 fn skills_of_the_project_come_after_them_in_order() {
     let old = r#"{ "id": "1", "name": "audit", "description": "Audits.", "systemPrompt": "Ask.", "enabledTools": [] }"#;
     let found = found(&[("review/SKILL.md", REVIEW), ("an_old_one.json", old)]);
-    assert_eq!(names(&found)[9..], ["audit", "review"]);
-    let review = &found.skills[10];
+    assert_eq!(names(&found)[10..], ["audit", "review"]);
+    let review = &found.skills[11];
     assert_eq!(review.description, "Looks for mistakes.");
     assert_eq!(review.text, "Read the change.");
     assert_eq!(review.origin, Origin::Project);
-    assert_eq!(found.skills[9].text, "Ask.");
+    assert_eq!(found.skills[10].text, "Ask.");
 }
 
 #[test]
@@ -93,9 +94,9 @@ fn a_head_can_be_written_in_the_ways_other_programs_do() {
     ];
     for head in heads {
         let found = found(&[("x/SKILL.md", &format!("---\n{head}---\nRead."))]);
-        assert_eq!(names(&found)[9..], ["review"], "{head} {found:?}");
+        assert_eq!(names(&found)[10..], ["review"], "{head} {found:?}");
         assert_eq!(
-            found.skills[9].description, "Looks for: mistakes.",
+            found.skills[10].description, "Looks for: mistakes.",
             "{head}"
         );
     }
@@ -114,7 +115,7 @@ fn a_broken_file_is_named_and_other_files_are_left_alone() {
         ("notes.txt", "mine"),
         ("empty/other.md", "mine"),
     ]);
-    assert_eq!(names(&found).len(), 9);
+    assert_eq!(names(&found).len(), 10);
     let problems = problems(&found);
     let expected = [
         "a/SKILL.md: it does not begin with a head",

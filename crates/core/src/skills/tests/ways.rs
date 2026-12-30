@@ -35,8 +35,8 @@ fn a_project_that_says_nothing_has_the_usual_order() {
     let last = read(&found.ways).pop();
     assert_eq!(last.as_deref(), Some("- Question: nothing more to open"));
     let named = read(&found.ways).join(" ");
-    // These two are work of their own, which nothing comes before or after.
-    let alone = ["guidelines", "workflow-author"];
+    // These are work of their own, which nothing comes before or after. Nobody has to use a spec.
+    let alone = ["guidelines", "workflow-author", "spec"];
     for skill in BUILT_IN.iter().filter(|name| !alone.contains(name)) {
         assert!(named.contains(skill), "{skill}");
     }

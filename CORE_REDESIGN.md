@@ -822,13 +822,19 @@ protocol, was four times as long and knew neither. A tracer gets no tool: `run_c
 `frida-trace`. 5. `read_program_file` for `investigation` (built 2026-12-29). It decodes programs in the
 app with libraries, where the old one started `objdump`, and it has no way back to C code, because that needs Ghidra.
 6. `workflow-author`, which writes the new workflow files (built 2026-12-29). 7. `infrastructure` with `infra_map` and
-`read_plan` (built 2026-12-30).
+`read_plan` (built 2026-12-30). 8. `spec` (built 2026-12-30).
 
 **Infrastructure.** The skill looks first and applies nothing unasked. `infra_map` shows what is applied by itself, which modules are
 shared and by whom, and in which order units of Terragrunt run. The app answers it. `read_plan` reads a saved plan of Terraform and
 puts what would be lost first, with the setting that causes it. Terraform marks secrets in a plan but writes them down, so they are
 taken out, and so is a setting whose name sounds like one. The checks do not run `terraform test`, because that makes real
 resources. "Apply nothing" is an instruction and not a lock: the mode decides about commands, and in Auto mode nobody is asked.
+
+**Specs.** The skill `spec` works on a change that is written down first: spec, design, tasks, building, archive, one step for each
+request. Its files have the form of the old core, so changes begun there go on. It is one skill, because all steps read and
+write the same files, and it needs no tools of its own. It is in no way of working, and its description says that an ordinary
+request is not for it: specs are for those who want them. The old core checked the tasks with code, for example that each
+criterion is named. Now this is an instruction, and the reviewer of a goal compares the project with the spec.
 
 **Investigations.** The skill finds the cause and does not correct it. The case file has five steps: open, claim,
 evidence, finish and pause. The files in `.rusty/investigations` have the form of the old core, so old cases go on and
