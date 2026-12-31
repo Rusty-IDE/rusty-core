@@ -2,7 +2,7 @@
 
 use super::{
     any_output::{long_lines_cut, repeats_counted, start_and_end, the_end},
-    cargo, git_diff, maven, test_runs,
+    cargo, git_diff, git_log, listing, noise, test_runs,
 };
 use crate::protocol::Command;
 
@@ -32,21 +32,43 @@ pub(in crate::tools::built_in) fn shorten(command: &Command, output: &str) -> St
 /// What the rule for this program leaves over.
 fn by_rule(command: &Command, output: &str) -> String {
     let words = words(command);
+    let program = words.first().copied().unwrap_or_default();
     let told = words.get(1).copied().unwrap_or_default();
-    match words.first().copied().unwrap_or_default() {
+    match program {
         "cargo" if ["nextest", "t", "test"].contains(&told) => {
             test_runs::shorten(&cargo::shorten(output))
         }
         "cargo" => cargo::shorten(output),
-        "mvn" | "mvnw" => maven::shorten(output),
-        "git" => git_diff::shorten(output),
+        "git" => match git_command(&words) {
+            "diff" | "show" | "stash" => git_diff::shorten(output),
+            "log" => git_log::shorten(&git_diff::shorten(output)),
+            "grep" | "ls-files" => listing::shorten(output),
+            _ => noise::shorten(program, output),
+        },
+        "egrep" | "fd" | "find" | "grep" | "rg" => listing::shorten(output),
         "jest" | "pytest" | "vitest" => test_runs::shorten(output),
         "bun" | "npm" | "pnpm" | "yarn" if runs_tests(&words) => test_runs::shorten(output),
-        _ => output.into(),
+        // A script prints what it wants.
+        "bun" | "npm" | "pnpm" | "yarn" if told == "run" => output.into(),
+        _ => noise::shorten(program, output),
     }
 }
 
-/// The program that prints, and its arguments. `env A=1 npx vitest run` is `vitest run`.
+/// What git is told to do. `git -C folder status` is `status`.
+fn git_command<'a>(words: &[&'a str]) -> &'a str {
+    let mut rest = words.iter().skip(1);
+    while let Some(word) = rest.next() {
+        match *word {
+            "-C" | "-c" => drop(rest.next()),
+            option if option.starts_with('-') => {}
+            command => return command,
+        }
+    }
+    ""
+}
+
+/// The program that prints, and its arguments. `env A=1 npx vitest run` is `vitest run`, and so is
+/// `bash -c "cd app && npx vitest run"`.
 fn words(command: &Command) -> Vec<&str> {
     let mut words: Vec<_> = std::iter::once(&command.program)
         .chain(&command.arguments)
@@ -59,6 +81,13 @@ fn words(command: &Command) -> Vec<&str> {
             "env" => count_while(&words[1..], |word| {
                 word.starts_with('-') || word.contains('=')
             }),
+            "bash" | "sh" | "zsh" => match last_of_script(&words) {
+                Some(last) => {
+                    words = last;
+                    continue;
+                }
+                None => return words,
+            },
             "bunx" | "npx" => count_while(&words[1..], |word| word.starts_with('-')),
             "python" | "python3" if words.get(1) == Some(&"-m") => 1,
             _ => {
@@ -70,6 +99,16 @@ fn words(command: &Command) -> Vec<&str> {
         };
         words.drain(..=in_front);
     }
+}
+
+/// The last command of a simple script. `None` when others change what it prints.
+fn last_of_script<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
+    let ["-c" | "-lc", script] = words.get(1..)? else {
+        return None;
+    };
+    let last = script.rsplit("&&").next()?.trim();
+    let last = last.strip_suffix("2>&1").unwrap_or(last);
+    (!last.contains(['|', ';', '<', '>'])).then(|| last.split_whitespace().collect())
 }
 
 fn count_while(words: &[&str], fits: impl Fn(&str) -> bool) -> usize {

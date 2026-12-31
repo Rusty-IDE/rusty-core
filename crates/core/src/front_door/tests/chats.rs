@@ -71,6 +71,12 @@ async fn an_old_chat_is_listed_once_goes_on_and_is_deleted_with_its_file() {
         .expect("the parts fit");
     let listed = core.chats().await.expect("they can be read");
     assert_eq!(listed[0].title, "long ago");
+    core.set_chat_pinned(listed[0].conversation, true)
+        .await
+        .expect("old chat can be pinned");
+    let pinned = core.chats().await.expect("they can be read");
+    assert_eq!(pinned.len(), 1);
+    assert!(pinned[0].pinned);
 
     // Started without opening it first.
     let mut recipe = request("go on").build();

@@ -22,6 +22,10 @@ async fn a_file_is_private_ignored_by_git_and_opened_again() {
     let file = folder.path().join(".rusty/chats/chats.db");
     let saved = talk(&open(&file).expect("it is created"), CHAT, &["one"]).await;
     let again = open(&file).expect("it is there");
+    again.set_chat_pinned(CHAT, true).await.expect("pin");
+    drop(again);
+    let again = open(&file).expect("it is there");
+    assert!(again.list().await.expect("list")[0].pinned);
     assert_eq!(again.load(CHAT).await.expect("it works").entries, saved);
     let ignored = fs::read_to_string(folder.path().join(".rusty/chats/.gitignore"));
     assert_eq!(ignored.expect("it is there"), "*\n");
@@ -31,6 +35,24 @@ async fn a_file_is_private_ignored_by_git_and_opened_again() {
         let mode = fs::metadata(&file).expect("it is there").permissions();
         assert_eq!(mode.mode() & 0o777, 0o600);
     }
+}
+
+#[tokio::test]
+async fn version_one_is_upgraded_without_losing_chats() {
+    let folder = new_folder();
+    let file = folder.path().join("chats.db");
+    let db = open(&file).expect("created");
+    let saved = talk(&db, CHAT, &["one"]).await;
+    drop(db);
+    let connection = Connection::open(&file).expect("open");
+    connection
+        .execute_batch("ALTER TABLE chats DROP COLUMN list_pinned; PRAGMA user_version = 1;")
+        .expect("old schema");
+    drop(connection);
+    let db = open(&file).expect("upgrade");
+    assert_eq!(db.load(CHAT).await.expect("load").entries, saved);
+    assert!(!db.list().await.expect("list")[0].pinned);
+    db.set_chat_pinned(CHAT, true).await.expect("pin");
 }
 
 #[tokio::test]

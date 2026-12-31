@@ -42,10 +42,14 @@ pub struct ToolEnvironment {
 /// tool then works without it. Its input passes the secret scan like any other, and what it uses is counted for the run.
 #[derive(Clone, Default)]
 pub struct SmallModel {
-    /// Chooses the parts of long files and web pages.
+    /// Chooses the parts of long files.
     pub reading: Option<Arc<dyn Model>>,
     /// Turns a request into what to search for.
     pub searching: Option<Arc<dyn Model>>,
+    /// Chooses the parts of long web pages.
+    pub web: Option<Arc<dyn Model>>,
+    /// Chooses the parts of the output of commands.
+    pub outputs: Option<Arc<dyn Model>>,
 }
 
 /// What it takes to go through a workflow.

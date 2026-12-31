@@ -22,7 +22,10 @@ use tokio::{
     time::timeout,
 };
 
-use crate::protocol::{McpConnection, McpServer, Secret};
+use crate::{
+    encryption,
+    protocol::{McpConnection, McpServer, Secret},
+};
 
 /// How long a server may take to start, and to tell its tools. A program may have to be downloaded first.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -175,9 +178,7 @@ fn explained(problem: ClientInitializeError) -> String {
 /// The library leaves this to us. It is what the other connections of the core use, so that only one is built in.
 fn choose_encryption() {
     // It fails when it was chosen before.
-    rustls::crypto::ring::default_provider()
-        .install_default()
-        .ok();
+    encryption::provider().install_default().ok();
 }
 
 fn too_slow() -> String {

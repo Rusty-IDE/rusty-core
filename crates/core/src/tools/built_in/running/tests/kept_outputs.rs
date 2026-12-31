@@ -101,3 +101,16 @@ async fn the_oldest_go_first_when_there_is_no_room() {
     let text = bench.read("read_output", json!({ "output": 1 })).await;
     assert!(text.starts_with("x has"), "the newest always stays: {text}");
 }
+
+#[tokio::test]
+async fn an_output_is_read_for_a_question() {
+    let lines = long().replace("line 700\n", "the database is locked\n");
+    let bench = bench_with(Some(printed(&lines)), &Arc::default());
+    bench.read("run_command", json!({ "program": "x" })).await;
+    let arguments = json!({ "output": 1, "request": "why the database fails" });
+    let text = bench.read("read_output", arguments).await;
+    let title = "From the output of x, about \"why the database fails\":\n";
+    assert!(text.starts_with(title), "{text}");
+    assert!(text.contains("the database is locked"), "{text}");
+    assert!(!text.contains("line 100\n"), "{text}");
+}

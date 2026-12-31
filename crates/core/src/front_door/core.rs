@@ -114,8 +114,8 @@ impl Core {
                 new.all(|new| new.conversation != old.conversation)
             });
             chats.extend(old);
-            chats.sort_by_key(|chat| Reverse(chat.last_used));
         }
+        chats.sort_by_key(|chat| (Reverse(chat.pinned), Reverse(chat.last_used)));
         Ok(chats)
     }
 
@@ -134,6 +134,20 @@ impl Core {
             pinned: chat.pinned,
             app_settings: chat.app_settings,
         })
+    }
+
+    /// Pins or unpins a chat in the list, importing an older chat if needed.
+    pub async fn set_chat_pinned(
+        &self,
+        conversation: ConversationId,
+        pinned: bool,
+    ) -> Result<(), StoreError> {
+        self.parts.chat(conversation).await?;
+        self.parts
+            .stores
+            .conversations
+            .set_chat_pinned(conversation, pinned)
+            .await
     }
 
     /// Pins an entry, so that it is never shortened away, or removes the pin. Allowed while a run works.

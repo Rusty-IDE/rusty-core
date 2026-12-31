@@ -10,7 +10,8 @@ CREATE TABLE chats (
     title        TEXT,                        -- the beginning of the first message
     messages     INTEGER NOT NULL DEFAULT 0,  -- how many the user sent
     last_used    TEXT,
-    app_settings TEXT                         -- JSON of the app, never read by the core
+    app_settings TEXT,                        -- JSON of the app, never read by the core
+    list_pinned  INTEGER NOT NULL DEFAULT 0    -- pinned in the chat list
 ) STRICT;
 
 CREATE TABLE entries (

@@ -9,10 +9,10 @@ use serde::Deserialize;
 
 use super::{kept_outputs::KeptOutput, shortening::line_cut, KeptOutputs};
 use crate::{
-    protocol::{Access, RunScope, Timeout, ToolName, ToolOutcome, ToolProblem},
+    protocol::{Access, Model, RunScope, Timeout, ToolName, ToolOutcome, ToolProblem},
     tools::{
         built_in::reading::{fit, LineRange},
-        ToolAbout, TypedTool,
+        quote_parts, ToolAbout, TypedTool,
     },
 };
 
@@ -25,6 +25,8 @@ const LONGEST_ANSWER: usize = 32_000;
 /// Reads kept outputs.
 pub struct ReadOutput {
     outputs: Arc<KeptOutputs>,
+    /// Finds what an output says about a request.
+    small_model: Option<Arc<dyn Model>>,
 }
 
 /// What to read.
@@ -33,16 +35,21 @@ pub struct ReadOutput {
 pub struct OutputArguments {
     /// The number in the note under the shortened output.
     output: u32,
+    /// What you want to know, as a precise question. You then get the parts about that. Leave out the other two with it.
+    request: Option<String>,
     /// Only the lines that match this regular expression, in any case.
     find: Option<String>,
-    /// Only these lines. Leave out both this and `find` to read from the start.
+    /// Only these lines. Leave out all three to read from the start.
     lines: Option<LineRange>,
 }
 
 impl ReadOutput {
-    /// Reads these outputs.
-    pub fn new(outputs: Arc<KeptOutputs>) -> Self {
-        Self { outputs }
+    /// Reads these outputs. The small model chooses the parts for a request.
+    pub fn new(outputs: Arc<KeptOutputs>, small_model: Option<Arc<dyn Model>>) -> Self {
+        Self {
+            outputs,
+            small_model,
+        }
     }
 }
 
@@ -70,6 +77,14 @@ impl TypedTool for ReadOutput {
                 "There is no output {number}. Outputs are kept until the app closes. Run the command or read the page again if that does no harm."
             ));
         };
+        if let Some(request) = &arguments.request {
+            let (model, origin) = (self.small_model.as_ref(), &output.origin);
+            let parts = quote_parts(model, origin, request, &output.text, scope).await;
+            return ToolOutcome::Done {
+                text: format!("From the output of {origin}, about \"{request}\":\n{parts}"),
+                facts: Vec::new(),
+            };
+        }
         match wanted_lines(&output.text, &arguments) {
             Ok(lines) => ToolOutcome::Done {
                 text: show(&output, &lines),

@@ -47,12 +47,12 @@ async fn a_tool_that_may_not_ask_the_small_model_looks_for_words() {
         Turn::Call("search_codebase", search),
         Turn::Say("in a.txt"),
     ]);
-    let only_reading = SmartTools {
-        reading: true,
+    let not_searching = SmartTools {
         searching: false,
+        ..SmartTools::default()
     };
     let request = request("find it").small_model(named("test", "small"));
-    bench.run(request.smart_tools(only_reading)).await;
+    bench.run(request.smart_tools(not_searching)).await;
     let asked = bench.script.asked.lock().expect("no crash holds it");
     assert!(!asked.contains(&"small".into()), "{asked:?}");
 }

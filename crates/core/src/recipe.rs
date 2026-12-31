@@ -65,11 +65,20 @@ pub struct Recipe {
 
 /// Which tools may ask the small model what matters. The others look for the words of the request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each tool can be chosen by itself"
+)]
 pub struct SmartTools {
-    /// Reading long files and web pages.
+    /// Reading long files.
     pub reading: bool,
     /// Searching the project.
     pub searching: bool,
+    /// Reading long web pages.
+    pub web: bool,
+    /// Looking into the full output of commands.
+    pub outputs: bool,
 }
 
 impl Default for SmartTools {
@@ -77,6 +86,8 @@ impl Default for SmartTools {
         Self {
             reading: true,
             searching: true,
+            web: true,
+            outputs: true,
         }
     }
 }

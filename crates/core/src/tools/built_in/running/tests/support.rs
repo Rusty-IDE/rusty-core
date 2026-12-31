@@ -82,7 +82,7 @@ pub fn bench_with(ending: Option<Ending>, outputs: &Arc<KeptOutputs>) -> Bench {
     let real: Arc<dyn Commands> = commands.clone();
     let jobs = Arc::new(BackgroundJobs::new(scope.clone(), sender));
     let mut tools = command_tools(&real, outputs, &(jobs as _));
-    let read_output: Arc<dyn Tool> = Arc::new(Typed::new(ReadOutput::new(outputs.clone())));
+    let read_output: Arc<dyn Tool> = Arc::new(Typed::new(ReadOutput::new(outputs.clone(), None)));
     tools.push(read_output);
     let allowed = ["run_command", "background_job", "read_output"].map(|name| ToolRule {
         tool: ToolName(name.into()),

@@ -150,22 +150,38 @@ impl ConversationStore for Database {
         .await
     }
 
+    async fn set_chat_pinned(
+        &self,
+        conversation: ConversationId,
+        pinned: bool,
+    ) -> Result<(), StoreError> {
+        self.transaction(move |db, _| {
+            let changed = db.execute("UPDATE chats SET list_pinned = ?2 WHERE conversation = ?1 AND parent IS NULL AND messages > 0", params![id(conversation), pinned]).map_err(problem)?;
+            if changed == 0 {
+                return Err(StoreError::Unavailable("the chat is not saved".into()));
+            }
+            Ok(())
+        }).await
+    }
+
     async fn list(&self) -> Result<Vec<ChatSummary>, StoreError> {
         self.transaction(|db, _| {
-            let sql = "SELECT conversation, title, last_used, messages FROM chats
-                       WHERE parent IS NULL AND messages > 0 ORDER BY last_used DESC";
+            let sql = "SELECT conversation, title, last_used, messages, list_pinned FROM chats
+                       WHERE parent IS NULL AND messages > 0 ORDER BY list_pinned DESC, last_used DESC";
             rows(db, sql, [], |row| {
                 let (chat, title): (String, _) = (row.get(0)?, row.get(1)?);
                 let (last_used, messages): (String, i64) = (row.get(2)?, row.get(3)?);
-                Ok((chat, title, last_used, messages))
+                let pinned: bool = row.get(4)?;
+                Ok((chat, title, last_used, messages, pinned))
             })?
             .into_iter()
-            .map(|(chat, title, last_used, messages)| {
+            .map(|(chat, title, last_used, messages, pinned)| {
                 Ok(ChatSummary {
                     conversation: ConversationId(Uuid::parse_str(&chat).map_err(damaged)?),
                     title,
                     last_used: time_in(&last_used)?,
                     messages: messages.unsigned_abs(),
+                    pinned,
                 })
             })
             .collect()

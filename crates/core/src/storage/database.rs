@@ -15,7 +15,7 @@ use tokio::task::spawn_blocking;
 use crate::protocol::{Clock, FormatVersion, StoreError, Timestamp, CURRENT_FORMAT};
 
 /// Counts the changes of `tables.sql`. Raise it with every change, and change older files in `prepare`.
-const TABLES: u32 = 1;
+const TABLES: u32 = 2;
 
 /// How long to wait when another window writes.
 const LONGEST_WAIT: Duration = Duration::from_secs(5);
@@ -141,6 +141,16 @@ fn prepare(connection: &mut Connection) -> Result<(), StoreError> {
             transaction.execute_batch(tables).map_err(problem)?;
             let version = transaction.pragma_update(None, "user_version", TABLES);
             version.map_err(problem)?;
+        }
+        1 => {
+            transaction
+                .execute_batch(
+                    "ALTER TABLE chats ADD COLUMN list_pinned INTEGER NOT NULL DEFAULT 0",
+                )
+                .map_err(problem)?;
+            transaction
+                .pragma_update(None, "user_version", TABLES)
+                .map_err(problem)?;
         }
         TABLES => {}
         _ => return Err(StoreError::NewerFormat),

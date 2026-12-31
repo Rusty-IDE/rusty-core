@@ -2,6 +2,7 @@
 
 mod background;
 mod kept_outputs;
+mod programs;
 mod running;
 mod shortening;
 mod support;

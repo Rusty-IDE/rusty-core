@@ -43,7 +43,9 @@ impl ToolSource for BuiltInTools {
         let checks = RunChecks::new(&environment.workspace, outputs);
         let after = AfterChanges::new(files.clone(), checks.clone());
         let mut tools = file_tools(files, &environment.small_model, after);
-        tools.push(Arc::new(Typed::new(ReadOutput::new(outputs.clone()))));
+        let small_model = environment.small_model.outputs.clone();
+        let read_output = ReadOutput::new(outputs.clone(), small_model);
+        tools.push(Arc::new(Typed::new(read_output)));
         tools.push(Arc::new(Typed::new(SwitchSkill::new(environment))));
         tools.push(Arc::new(Typed::new(TaskList)));
         let case_file = CaseFile::new(environment.workspace.folder.clone());

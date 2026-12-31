@@ -238,9 +238,16 @@ fn small_model(
     let model = create_model(&model, available, recipe.secrets, core)?;
     let meter = connections.used_by_tools.clone();
     let model: Arc<dyn Model> = Arc::new(Counted::new(model, meter));
-    let SmartTools { reading, searching } = recipe.smart_tools;
+    let SmartTools {
+        reading,
+        searching,
+        web,
+        outputs,
+    } = recipe.smart_tools;
     Ok(SmallModel {
         reading: reading.then(|| model.clone()),
-        searching: searching.then_some(model),
+        searching: searching.then(|| model.clone()),
+        web: web.then(|| model.clone()),
+        outputs: outputs.then_some(model),
     })
 }

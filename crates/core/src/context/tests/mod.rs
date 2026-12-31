@@ -3,6 +3,7 @@
 mod inputs;
 mod pins;
 mod random_chats;
+mod repeats;
 mod shortening;
 mod skills;
 mod support;

@@ -5,7 +5,8 @@
 //! 1. Undone work is hidden. A short note tells about it.
 //! 2. A summary stands for older entries. The first request stays before it, and the latest one after it.
 //! 3. Old copies of files and very long output are shortened, as the compaction says.
-//! 4. A tool call without a result, such as after a crash, gets one that says so.
+//! 4. What a tool said twice is shown once, see `repeats.rs`.
+//! 5. A tool call without a result, such as after a crash, gets one that says so.
 //!
 //! **Pinned entries are always there, word for word**, whatever the other rules say.
 
@@ -14,6 +15,7 @@ use std::collections::BTreeMap;
 use super::{
     is_undone,
     old_copies::old_copies,
+    repeats::without_repeats,
     shown::{alone, shown, with_cut_texts},
 };
 use crate::{
@@ -68,11 +70,17 @@ impl<'a> View<'a> {
         }
         first.extend(self.summary());
         first.extend(rest);
-        with_every_result(first)
+        with_every_result(without_repeats(first, |seen| self.stays(seen)))
     }
 
     pub fn is_pinned(&self, saved: &SavedEntry) -> bool {
         self.pinned.contains(&saved.number)
+    }
+
+    /// Whether a result is shown as it is. The user pinned it, or it was cut and cannot stand for a later one.
+    fn stays(&self, seen: &Seen) -> bool {
+        let cut = self.compaction.filter(|made| made.longest_output.is_some());
+        self.pinned.contains(&seen.number) || cut.is_some_and(|made| seen.number <= made.at)
     }
 
     /// The user's choice of a skill still counts, see [`ChatSkills`](super::ChatSkills).

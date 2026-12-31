@@ -19,7 +19,8 @@
 //! - A summary prepared in the background. In 269 saved runs no chat was ever shortened, so it is not worth its
 //!   difficulty. The run waits instead.
 //! - Taking out old copies of files all the time. It breaks the provider's cache, which saves more. It is done only when
-//!   the chat has to be shortened anyway.
+//!   the chat has to be shortened anyway. Instead, a new result that repeats an old one only points to it, see
+//!   `conversation/repeats.rs`.
 //! - Finishing the context before the gatekeeper decides. It could mention tools that are then refused.
 //! - Ending the run when the window is full. Its commands and sub-agents would have to move to a new run.
 //! - Saving the task list and explored files on their own. They could disagree with the conversation.

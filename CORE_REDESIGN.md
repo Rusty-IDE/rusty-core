@@ -84,6 +84,8 @@ Code sketches show the intended shape. Names and signatures may change once they
 | Every change is followed by a quick check of the projects it belongs to. It cannot be turned off by the model, and the changes stay when it fails | Agreed |
 | Smart search and smart reading stay: a small model finds the patterns or lines, so the expensive one reads less. Without it, the words of the request decide | Agreed |
 | Long web pages are read the same way: with a request, only the lines about it come back, word for word | Agreed, built, 2026-12-30 |
+| So is the full output of a command, with a request to `read_output`. The user can switch the small model off for each of the four | Built, 2026-12-31 |
+| A result that repeats an earlier one only points to it, and a file that was read before shows only its changed lines | Built, 2026-12-31 |
 | The agent can ask JEV to decide between several ways, with the tool `decide`. The user says how sure it has to be | Agreed, built, 2026-12-30 |
 | A file is replaced in one move and only when it is as expected, also when virtual changes are kept | Agreed |
 | Search and listing skip what Git ignores, dependencies, build results, and hidden folders except `.github` | Agreed |
@@ -102,7 +104,7 @@ Code sketches show the intended shape. Names and signatures may change once they
 | A command we do not know is rated elevated; "allow for session" covers a whole program only when it just looks | Agreed |
 | Approval comes first, then the wait for another build | Agreed |
 | A command that is stopped gets 2 seconds to clean up; no output is written to log files | Agreed |
-| Long command output is shortened by five rules: any output, tests, cargo, Maven and Git changes. The full output stays readable in its chat until the app closes | Agreed |
+| Long command output is shortened by rules: any output, tests, cargo, Git changes and commits, lists of files and found lines, and what package managers, build tools, containers and Terraform say beside the matter. The full output stays readable in its chat until the app closes | Agreed |
 | A command can run in the background; its result comes by itself, so no tool waits for it | Built, to be confirmed |
 | Calls that only read files run together; anything else runs alone and in order | Agreed |
 | IDE tools move into the core one at a time: files and commands, checks and `apply_changes`, the rest | Agreed |
@@ -260,7 +262,7 @@ struct Recipe {
     context: ContextDraft,      // labelled parts, see Context
     skills: Option<RunSkills>,
     tools: WantedTools,         // usual, only these, all but these, none
-    smart_tools: SmartTools,    // which tools may ask the small model: reading, searching
+    smart_tools: SmartTools,    // which tools may ask the small model: reading, searching, web, outputs
     mcp_servers: Vec<McpServer>,
     mode: Mode,                 // execute, plan, virtual
     limits: Limits,
@@ -460,6 +462,16 @@ refused, such as for a missing key, still ends the chance to undo. In virtual mo
 run since the user last decided, so undoing also hides finished answers from there on. The order is: put the files back,
 add the entry, forget the originals. After a crash in between the user is asked again, and doing it twice changes nothing.
 
+### Repeats
+
+A result that is word for word the same as an earlier one is shown as a short pointer to it. When a file is read again that the
+model saw whole, it gets only the lines that changed since. In both cases it gets everything when it asks once more, because
+then it needs it.
+
+Only the new result becomes shorter. What the model has read before stays the same, and with it the provider's cache. The
+saved conversation has every result in full. Never shortened this way: results below 1,000 characters, pinned ones, and
+instructions such as a skill. A result that was summarised away or cut is not pointed to.
+
 ### Shortening
 
 At 80% of the window the run waits, shows "Compacting", and makes the conversation smaller, to 60% if it can:
@@ -479,7 +491,8 @@ within 1% in 95 of 100 cases.
 **What we rejected.**
 - *A summary prepared in the background.* In 269 saved runs no chat was ever shortened, so it is not worth its
   difficulty.
-- *Taking out old copies of files all the time.* It breaks the provider's cache, which we estimate saves more.
+- *Taking out old copies of files all the time.* It breaks the provider's cache, which we estimate saves more. A new copy is
+  shortened instead, see [Repeats](#repeats).
 - *JEV rating old messages.* Nothing to rate yet. It can be added when a summary is seen to lose something important.
 - *Work notes in every input.* Without a summary the model still sees everything they say.
 - *Slots that Rust code fills.* The repository tools give those facts when they are needed.

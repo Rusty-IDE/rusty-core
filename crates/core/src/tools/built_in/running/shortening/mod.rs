@@ -6,13 +6,15 @@
 //! A rule may only leave out what says that all is well, such as progress and passing tests. When a program changes how
 //! it prints, its rule finds nothing to leave out and the output is only longer.
 //!
-//! In four months of chats these rules brought 97% of what today's 21 rules save. To add one, write its function and
-//! name it in `shorten.rs`.
+//! To add a program, add its lines to `noise.rs`. Only when that is not enough, write a function and name it in
+//! `shorten.rs`.
 
 mod any_output;
 mod cargo;
 mod git_diff;
-mod maven;
+mod git_log;
+mod listing;
+mod noise;
 mod shorten;
 mod test_runs;
 

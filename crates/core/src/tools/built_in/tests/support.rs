@@ -28,6 +28,7 @@ pub fn tools_on(files: &Arc<dyn Files>, small_model: Option<Arc<FakeModel>>) -> 
     let small_model = SmallModel {
         reading: small_model.clone(),
         searching: small_model,
+        ..SmallModel::default()
     };
     let tools = file_tools(files, &small_model, after);
     let allowed = [

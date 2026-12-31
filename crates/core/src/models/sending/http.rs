@@ -15,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::event_lines::EventLines;
 use crate::{
+    encryption,
     models::{AuthHeaders, Transport, WireFailure, WireFrame, WireFrames, WireRequest},
     protocol::{RunScope, Secret},
 };
@@ -161,7 +162,7 @@ impl WireFrames for Frames {
 /// Checks certificates in the way of the computer.
 fn encryption(more: Option<CertificateDer<'static>>) -> Result<ClientConfig, WireFailure> {
     let failed = |error: rustls::Error| WireFailure::Connection(error.to_string());
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(encryption::provider());
     let verifier = Verifier::new_with_extra_roots(more, provider.clone()).map_err(failed)?;
     let config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()

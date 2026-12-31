@@ -69,7 +69,14 @@ pub trait ConversationStore: Send + Sync {
     /// Saves a converted chat, all of it at once. Does nothing when the conversation exists.
     async fn import(&self, conversation: ConversationId, chat: OldChat) -> Result<(), StoreError>;
 
-    /// The user's chats, the one used last first. Chats of sub-agents and chats without a
+    /// Sets whether a saved chat is pinned in the list.
+    async fn set_chat_pinned(
+        &self,
+        conversation: ConversationId,
+        pinned: bool,
+    ) -> Result<(), StoreError>;
+
+    /// The user's chats, pinned first, then the one used last first. Chats of sub-agents and chats without a
     /// message are not listed.
     async fn list(&self) -> Result<Vec<ChatSummary>, StoreError>;
 }
@@ -121,6 +128,8 @@ pub struct ChatSummary {
     pub last_used: Timestamp,
     /// How many messages the user sent.
     pub messages: u64,
+    /// Whether the chat is pinned in the list.
+    pub pinned: bool,
 }
 
 /// Whether an entry is pinned.

@@ -179,6 +179,7 @@ fn summarise(file: &Path, text: &[u8], changed: Timestamp) -> ChatSummary {
             title: format!("Cannot be read: {name}"),
             last_used: changed,
             messages: 0,
+            pinned: false,
         };
     };
     let last_used = chat.saved_at.and_then(Maybe::good).unwrap_or(changed);
@@ -192,6 +193,7 @@ fn summarise(file: &Path, text: &[u8], changed: Timestamp) -> ChatSummary {
         title: title.unwrap_or_default(),
         last_used,
         messages: messages.count() as u64,
+        pinned: false,
     }
 }
 

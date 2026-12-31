@@ -6,12 +6,12 @@ use crate::{
 };
 
 /// Lines of no interest to any rule, so that an output is long enough to be shortened.
-fn filler() -> String {
+pub(super) fn filler() -> String {
     (0..150).map(|line| format!("filler {line}\n")).collect()
 }
 
 /// What is left of these lines after the filler, for a command written with spaces.
-fn left(line: &str, output: &str) -> String {
+pub(super) fn left(line: &str, output: &str) -> String {
     let words: Vec<_> = line.split(' ').collect();
     let output = format!("{}{output}", filler());
     let short = shorten(&command(words[0], &words[1..]), &output);

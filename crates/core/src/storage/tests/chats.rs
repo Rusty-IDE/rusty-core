@@ -114,6 +114,28 @@ async fn the_list_has_the_chats_of_the_user_last_used_first() {
 }
 
 #[tokio::test]
+async fn pinned_chats_come_first_without_changing_last_used_or_entry_pins() {
+    let (db, watch) = Watch::database();
+    talk(&db, CHAT, &["first"]).await;
+    watch.pass(Duration::from_secs(1));
+    talk(&db, OTHER, &["second"]).await;
+    let before = db.list().await.expect("list");
+    db.set_chat_pinned(CHAT, true).await.expect("pin");
+    let list = db.list().await.expect("list");
+    assert_eq!(
+        (list[0].conversation, list[0].pinned, list[0].last_used),
+        (CHAT, true, before[1].last_used)
+    );
+    assert!(db.pinned(CHAT).await.expect("entry pins").is_empty());
+    db.set_chat_pinned(CHAT, false).await.expect("unpin");
+    assert_eq!(db.list().await.expect("list")[0].conversation, OTHER);
+    assert!(db
+        .set_chat_pinned(ConversationId(Uuid::from_u128(123)), true)
+        .await
+        .is_err());
+}
+
+#[tokio::test]
 async fn an_old_chat_is_taken_over_once() {
     let (db, _) = Watch::database();
     let entry = |text: &str, pinned| OldEntry {

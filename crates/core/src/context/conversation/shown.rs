@@ -126,7 +126,7 @@ pub(super) fn with_cut_texts(mut entry: Entry, longest: usize) -> Entry {
 }
 
 /// Whether the model has to be able to read all of it later: it opened a skill, or the next step of a workflow.
-fn gives_instructions(outcome: &ToolOutcome) -> bool {
+pub(super) fn gives_instructions(outcome: &ToolOutcome) -> bool {
     let ended_step = |fact: &Fact| matches!(fact, Fact::WorkflowStepEnded(_));
     skill_opened_by(outcome).is_some() || outcome.facts().iter().any(ended_step)
 }

@@ -7,6 +7,7 @@ mod chat_skills;
 mod conversation_store;
 mod old_chats;
 mod old_copies;
+mod repeats;
 mod shown;
 mod undone;
 mod visible;
