@@ -1,6 +1,7 @@
 //! The changes of a run while it works.
 
 use super::{Attempt, ChangeRefused, ChangedFile, VirtualFiles};
+use crate::protocol::{PointId, WorkspacePath};
 
 /// Everything a chat changed since its open work began. The run writes to the same ones, so nothing is missing here.
 #[derive(Clone)]
@@ -18,6 +19,23 @@ impl OpenChanges {
         match self {
             Self::Real(attempt) => Ok(attempt.changes().await?.files),
             Self::Drafts(files) => files.waiting().await,
+        }
+    }
+
+    /// The files that changed since a point, or since the work began. `None` when that is not known.
+    pub async fn since(&self, point: Option<PointId>) -> Option<Vec<WorkspacePath>> {
+        let files = match (self, point) {
+            (Self::Real(attempt), Some(point)) => attempt.changed_since(point).await.ok()??,
+            (Self::Real(_) | Self::Drafts(_), _) => self.files().await.ok()?,
+        };
+        Some(files.into_iter().map(|file| file.path).collect())
+    }
+
+    /// Keeps the files as they are now. `None` when that did not work, or when they are only drafts.
+    pub async fn take_point(&self) -> Option<PointId> {
+        match self {
+            Self::Real(attempt) => attempt.take_point().await.ok(),
+            Self::Drafts(_) => None,
         }
     }
 

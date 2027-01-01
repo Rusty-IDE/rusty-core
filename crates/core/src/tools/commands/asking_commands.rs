@@ -1,17 +1,22 @@
 //! Asks the user before a command starts.
 
-use std::{convert::Infallible, future::pending, sync::Arc};
+use std::{
+    convert::Infallible,
+    future::pending,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+};
 
 use async_trait::async_trait;
 use tokio::sync::mpsc;
 
 use super::{
+    copies::moves_a_copy,
     debugger_of,
     risk::{offered_grant, rate},
     CommandError, CommandResult, Commands, Line, Talk,
 };
 use crate::protocol::{
-    Access, Action, Approval, ApprovalRequest, Approver, Command, Reason, Risk, RunScope,
+    Access, Action, Approval, ApprovalRequest, Approver, CallId, Command, Reason, Risk, RunScope,
 };
 
 /// Wraps the real commands. The session gives tools only this, so no tool, check or background job can start a
@@ -21,17 +26,26 @@ use crate::protocol::{
 /// runs it. This is looked at here and not when the tool is called, because a tool such as `run_check` finds out only while
 /// it works which command it needs.
 ///
+/// A yes counts for the whole tool call, so a tool that runs the same command again and again asks once. Nobody is asked about
+/// what moves a copy of the project to another commit, because the user's files are not touched.
+///
 /// Known weakness: what a program does once it runs is not seen here. A script can start anything, and so can a
 /// line typed into a debugger, about which nobody is asked.
 pub struct AskingCommands {
     real: Arc<dyn Commands>,
     approver: Arc<dyn Approver>,
+    /// What was allowed, for each call.
+    allowed: Mutex<Vec<(CallId, Command)>>,
 }
 
 impl AskingCommands {
     /// Asks this approver before running these commands.
     pub fn new(real: Arc<dyn Commands>, approver: Arc<dyn Approver>) -> Self {
-        Self { real, approver }
+        Self {
+            real,
+            approver,
+            allowed: Mutex::default(),
+        }
     }
 }
 
@@ -42,13 +56,27 @@ impl AskingCommands {
             let why = Reason::new("this tool may not start commands in this run");
             return Err(CommandError::Refused(Some(why)));
         }
+        let this = scope.call.clone().map(|call| (call, command.clone()));
+        if moves_a_copy(command)
+            || this
+                .as_ref()
+                .is_some_and(|this| self.allowed().contains(this))
+        {
+            return Ok(());
+        }
         let request = ApprovalRequest {
             call: scope.call.clone(),
             action: Action::RunCommand(command.clone()),
             risk: rate(command),
             grant: Some(offered_grant(command)),
         };
-        self.ask(request, scope).await
+        self.ask(request, scope).await?;
+        self.allowed().extend(this);
+        Ok(())
+    }
+
+    fn allowed(&self) -> MutexGuard<'_, Vec<(CallId, Command)>> {
+        self.allowed.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     async fn ask(&self, request: ApprovalRequest, scope: &RunScope) -> Result<(), CommandError> {
@@ -68,11 +96,10 @@ impl AskingCommands {
         program: String,
         mut lines: mpsc::Receiver<Line>,
         allowed: mpsc::Sender<Line>,
-        scope: &RunScope,
     ) -> Infallible {
         while let Some(line) = lines.recv().await {
             let request = ApprovalRequest {
-                call: scope.call.clone(),
+                call: line.scope.call.clone(),
                 action: Action::TypeLine {
                     program: program.clone(),
                     line: line.text.clone(),
@@ -81,7 +108,7 @@ impl AskingCommands {
                 grant: None,
             };
             // Neither can fail while somebody still waits for the answer.
-            match self.ask(request, scope).await {
+            match self.ask(request, &line.scope).await {
                 Ok(()) => drop(allowed.send(line).await),
                 Err(refused) => drop(line.typed.send(Err(refused))),
             }
@@ -109,7 +136,7 @@ impl Commands for AskingCommands {
             return self.real.talk(command, talk, scope).await;
         }
         let (allowed, lines) = mpsc::channel(1);
-        let asking = self.ask_about_lines(command.in_one_line(), talk.lines, allowed, scope);
+        let asking = self.ask_about_lines(command.in_one_line(), talk.lines, allowed);
         let talk = Talk { lines, ..talk };
         tokio::select! {
             result = self.real.talk(command, talk, scope) => result,

@@ -25,7 +25,8 @@ pub(super) fn file_failed(path: &WorkspacePath, error: &FileError) -> ToolOutcom
         | FileError::BelongsToGit
         | FileError::NotText
         | FileError::TooLarge
-        | FileError::BadPattern(_) => ToolProblem::BadArguments,
+        | FileError::BadPattern(_)
+        | FileError::Library(_) => ToolProblem::BadArguments,
     };
     ToolOutcome::Failed {
         problem,
@@ -37,6 +38,7 @@ pub(super) fn file_failed(path: &WorkspacePath, error: &FileError) -> ToolOutcom
 /// What is wrong with a file, and what to do next.
 pub(super) fn file_problem(path: &WorkspacePath, error: &FileError) -> String {
     let next = match error {
+        FileError::Library(why) => return why.clone(),
         FileError::NotFound => "Find the right path with list_files.",
         FileError::OutOfDate => "Read it again: it changed, or it exists already.",
         FileError::Outside => "Only files inside the workspace can be used.",

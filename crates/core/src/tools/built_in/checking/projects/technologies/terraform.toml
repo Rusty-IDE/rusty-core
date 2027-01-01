@@ -5,6 +5,9 @@ found_by = ["*.tf", "*.tofu", ".terraform.lock.hcl"]
 compile = [{ when = [".terraform/"], run = ["terraform", "validate"] }]
 lint = [{ when = [".tflint.hcl"], run = ["tflint"] }]
 format = ["terraform", "fmt", "-check"]
+fix_format = ["terraform", "fmt"]
+# Gets the providers and modules. It does not touch the state.
+install = ["terraform", "init", "-backend=false", "-input=false"]
 
 [[program]]
 name = "terraform"

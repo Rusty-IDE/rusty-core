@@ -45,7 +45,7 @@ async fn a_reader_that_comes_late_misses_nothing_saved() {
 #[tokio::test]
 async fn a_reader_that_falls_behind_reads_the_rest_from_the_store() {
     let (database, _) = Watch::database();
-    let connections = Connections::new(CHAT, Arc::new(SystemClock));
+    let connections = Connections::new(CHAT, Arc::new(SystemClock), Default::default());
     let run = connections.scope.run;
     let updates = broadcast::channel(2).0;
     let controls = RunControls {
@@ -78,7 +78,7 @@ async fn a_reader_that_falls_behind_reads_the_rest_from_the_store() {
 #[tokio::test]
 async fn what_was_shown_before_the_end_still_arrives() {
     let (database, _) = Watch::database();
-    let connections = Connections::new(CHAT, Arc::new(SystemClock));
+    let connections = Connections::new(CHAT, Arc::new(SystemClock), Default::default());
     let controls = connections.controls.clone();
     let handle = RunHandle::follow(controls, Arc::new(database), Sequence(0)).await;
     let mut handle = handle.expect("it can be read");

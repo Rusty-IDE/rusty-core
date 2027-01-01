@@ -9,6 +9,7 @@ mod old_chats;
 mod old_copies;
 mod repeats;
 mod shown;
+mod step_ends;
 mod undone;
 mod visible;
 
@@ -19,6 +20,8 @@ pub use conversation_store::{
 };
 pub use old_chats::{OldChat, OldChats, OldEntry};
 pub(super) use shown::{shown, text_of};
+pub(crate) use step_ends::after_point;
+pub(super) use step_ends::{ends_step, last_result_beside};
 pub(crate) use undone::is_undone;
 pub use undone::undone;
 pub(super) use visible::{Seen, View};

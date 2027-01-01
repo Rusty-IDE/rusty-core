@@ -3,8 +3,9 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
-use crate::protocol::{Workflow, WorkflowStep};
+use crate::protocol::{Timestamp, Workflow, WorkflowStep};
 
 /// A workflow and the steps that are behind it.
 ///
@@ -26,7 +27,23 @@ pub struct DoneStep {
     pub end: StepEnd,
     /// The values that became known in it, such as the new version. They stay as they are from then on.
     pub values: BTreeMap<String, String>,
+    /// What the agent said about it. Empty in old chats.
+    #[serde(default)]
+    pub report: String,
+    /// What a second agent said about it. Only in a plan.
+    #[serde(default)]
+    pub review: Option<String>,
+    /// Where the user can go back to. Only in a plan.
+    #[serde(default)]
+    pub point: Option<PointId>,
+    /// When it ended. The chat knows that, so it is `None` until the step is read from there.
+    #[serde(default)]
+    pub ended: Option<Timestamp>,
 }
+
+/// The files of a project at the end of a milestone, kept so that the user can go back to them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PointId(pub Uuid);
 
 /// How a step ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,6 +58,20 @@ pub enum StepEnd {
     Skipped,
 }
 
+impl DoneStep {
+    /// Without a review and a point.
+    pub fn new(end: StepEnd, values: BTreeMap<String, String>) -> Self {
+        Self {
+            end,
+            values,
+            report: String::new(),
+            review: None,
+            point: None,
+            ended: None,
+        }
+    }
+}
+
 impl OpenWorkflow {
     /// At its first step.
     pub fn new(workflow: Workflow) -> Self {
@@ -53,6 +84,11 @@ impl OpenWorkflow {
     /// The step to work on. `None` when all are behind it.
     pub fn current(&self) -> Option<&WorkflowStep> {
         self.workflow.steps.get(self.done.len())
+    }
+
+    /// Whether it is a plan whose next milestone is waiting.
+    pub fn is_unfinished_plan(&self) -> bool {
+        self.workflow.name.is_plan() && self.current().is_some()
     }
 
     /// Every value that is known.

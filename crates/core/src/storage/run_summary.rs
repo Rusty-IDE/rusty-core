@@ -35,6 +35,7 @@ pub(super) fn update_run(
         RunEvent::Rejected(_) => end(db, run, "Rejected", now),
         RunEvent::Finished(outcome) => end(db, run, &kind_of(outcome)?, now),
         RunEvent::InputBuilt(_)
+        | RunEvent::SmartToolAsked { .. }
         | RunEvent::ToolDecided { .. }
         | RunEvent::ApprovalAnswered { .. }
         | RunEvent::ToolFinished { .. }

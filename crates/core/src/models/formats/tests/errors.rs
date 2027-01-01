@@ -151,11 +151,75 @@ fn every_provider_says_the_window_in_its_own_way() {
         "message":"prompt is too long: 213000 tokens > 200000 maximum"}}"#;
     let copilot = r#"{"error":{"code":"model_max_prompt_tokens_exceeded",
         "message":"prompt token count of 130000 exceeds the limit of 128000"}}"#;
-    for (body, limit) in [(anthropic, 200_000), (copilot, 128_000)] {
+    let deepseek = r#"{"error":{"type":"invalid_request_error","code":"invalid_request_error",
+        "message":"This model's maximum context length is 131072 tokens. However, you requested 140000 tokens."}}"#;
+    let qwen = r#"{"request_id":"1","code":"InvalidParameter",
+        "message":"<400> InternalError.Algo.InvalidParameter: Range of input length should be [1, 991808]"}"#;
+    let all = [
+        (anthropic, 200_000),
+        (copilot, 128_000),
+        (deepseek, 131_072),
+        (qwen, 991_808),
+    ];
+    for (body, limit) in all {
         let limit = Some(Tokens(limit));
         assert_eq!(error(&status(400, body)), ModelError::WindowFull { limit });
     }
     let refused = r#"{"error":{"code":"model_not_supported","message":"Not here."}}"#;
     let refused = error(&status(400, refused));
     assert!(matches!(refused, ModelError::ModelNotAvailable(_)));
+}
+
+#[test]
+fn qwen_says_how_long_a_reply_may_be() {
+    for name in ["max_tokens", "max_completion_tokens"] {
+        let refused = status(400, &format!("Range of {name} should be [1, 32000]"));
+        let better = adjust(&refused, &Adjustments::default()).expect("a better request");
+        assert_eq!(better.max_output, Some(Tokens(32_000)));
+        assert_eq!(adjust(&refused, &better), None);
+    }
+}
+
+/// Its messages are from Alibaba's documentation.
+#[test]
+fn qwen_has_one_code_for_several_limits() {
+    let said = |message: &str| {
+        let body = json!({ "error": { "code": "insufficient_quota", "message": message } });
+        error(&status(429, &body.to_string()))
+    };
+    let used_up = [
+        "Your token-plan quota has been exhausted.",
+        "hour allocated quota exceeded",
+        "week allocated quota exceeded",
+        "month allocated quota exceeded",
+    ];
+    for message in used_up {
+        assert_eq!(
+            said(message),
+            ModelError::UsedUp { until: None },
+            "{message}"
+        );
+    }
+    let too_fast = [
+        "concurrency allocated quota exceeded",
+        "usage allocated quota exceeded. please try again later.",
+        "Allocated quota exceeded, please increase your quota limit.",
+    ];
+    for message in too_fast {
+        let busy = ModelError::RateLimited { retry_after: None };
+        assert_eq!(said(message), busy, "{message}");
+    }
+    // Waiting does not help here.
+    for message in [
+        "Free allocated quota exceeded.",
+        "You exceeded your current quota.",
+    ] {
+        assert!(
+            matches!(said(message), ModelError::BadRequest(_)),
+            "{message}"
+        );
+    }
+    let team_only = r#"{"code":"AccessDenied.Unpurchased","message":"Access to model denied."}"#;
+    let team_only = error(&status(403, team_only));
+    assert!(matches!(team_only, ModelError::ModelNotAvailable(_)));
 }

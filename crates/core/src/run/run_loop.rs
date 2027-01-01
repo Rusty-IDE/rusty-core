@@ -41,6 +41,10 @@ pub async fn run(
         inbox,
         watcher: Watcher::default(),
     };
+    // Those of earlier runs that still go on were reported then.
+    let mut earlier = parts.jobs.running();
+    earlier.retain(|info| !info.kind.ends_with_run());
+    state.progress.new_jobs(earlier);
     let done = work(&mut state, &mut parts, &scope).await;
     RunEnd {
         is_saved: done.is_ok(),

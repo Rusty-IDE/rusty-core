@@ -1,0 +1,231 @@
+# The profilers, in the order in which they are tried. The first fits whose program, first argument, system and measure fit.
+#
+# In run, beside and report:
+#   {program}    the program of the model          {arguments}  its arguments, each on its own
+#   {name}       the same without its folder       {data}       a path for what the profiler writes
+#   {script}     the file with the script below    {seconds}    how long the program may take
+#
+# run starts the program. beside is a second program that runs at the same time. report prints the result. Without it, the
+# file at {data} is the report.
+
+[[starts_others]]
+programs = ["cargo", "swift", "make", "just", "cmake"]
+instead = "Build with debug information and optimisation first. Then name the built program itself, such as target/release/app, or for a test the file that the build program prints, such as with cargo test --no-run."
+
+[[starts_others]]
+programs = ["npm", "npx", "pnpm", "yarn", "bunx"]
+instead = "Name node itself with the file it runs, such as node node_modules/jest/bin/jest.js --runInBand cart.test.js."
+
+[[starts_others]]
+programs = ["mvn", "mvnw", "gradle", "gradlew"]
+instead = "Name java itself with -cp and the main class, or give the test its options: mvn test -DargLine=-XX:StartFlightRecording=filename=target/profile.jfr. Then run jfr view hot-methods target/profile.jfr."
+
+[[starts_others]]
+programs = ["pytest", "uv", "poetry"]
+instead = "Name python itself, such as python3 -m pytest tests/test_cart.py."
+
+[[starts_others]]
+programs = ["php", "composer"]
+instead = "PHP is profiled with Xdebug: php -d xdebug.mode=profile -d xdebug.output_dir=. -d xdebug.use_compression=0 file.php writes a cachegrind file, whose fn and cost lines you can add up."
+
+[[profiler]]
+name = "cProfile"
+programs = ["python", "python3"]
+measures = "time"
+run = ["{program}", "-m", "cProfile", "-o", "{data}", "{arguments}"]
+report = ["{program}", "-c", "import pstats, sys; pstats.Stats(sys.argv[1]).sort_stats('tottime').print_stats(30)", "{data}"]
+
+[[profiler]]
+name = "tracemalloc"
+programs = ["python", "python3"]
+measures = "memory"
+run = ["{program}", "{script}", "{data}", "{arguments}"]
+script = '''
+import os, runpy, sys, tracemalloc
+data, sys.argv = sys.argv[1], sys.argv[2:]
+tracemalloc.start()
+kept = None
+try:
+    if sys.argv[0] == "-m":
+        sys.argv = sys.argv[1:]
+        sys.path[0] = os.getcwd()
+        kept = runpy.run_module(sys.argv[0], run_name="__main__", alter_sys=True)
+    else:
+        sys.path[0] = os.path.dirname(os.path.abspath(sys.argv[0]))
+        kept = runpy.run_path(sys.argv[0], run_name="__main__")
+finally:
+    now, most = tracemalloc.get_traced_memory()
+    lines = tracemalloc.take_snapshot().statistics("lineno")
+    with open(data, "w") as report:
+        print(f"At most {most / 1e6:.1f} MB at once, and {now / 1e6:.1f} MB at the end.", file=report)
+        print("What is still held at the end, by the line that made it:", file=report)
+        for line in lines[:30]:
+            frame = line.traceback[0]
+            print(f"{line.size / 1e6:9.2f} MB in {line.count} pieces  {frame.filename}:{frame.lineno}", file=report)
+'''
+
+[[profiler]]
+name = "the CPU profiler of Node"
+programs = ["node"]
+measures = "time"
+run = ["{program}", "--cpu-prof", "--cpu-prof-dir={data}", "{arguments}"]
+report = ["{program}", "{script}", "{data}"]
+script = '''
+const fs = require('fs'), path = require('path');
+const own = new Map(), all = new Map();
+let total = 0;
+const add = (map, key, value) => map.set(key, (map.get(key) || 0) + value);
+for (const file of fs.readdirSync(process.argv[2])) {
+  const profile = JSON.parse(fs.readFileSync(path.join(process.argv[2], file)));
+  const nodes = new Map(profile.nodes.map(node => [node.id, node]));
+  const time = new Map();
+  profile.samples.forEach((id, place) => add(time, id, profile.timeDeltas[place] / 1000));
+  const walk = (node, above) => {
+    const { functionName, url, lineNumber } = node.callFrame;
+    const name = `${functionName || '(no name)'}  ${url.replace('file://', '')}:${lineNumber + 1}`;
+    const mine = time.get(node.id) || 0;
+    const inside = new Set(above).add(name);
+    if (functionName !== '(idle)') {
+      total += mine;
+      add(own, name, mine);
+      for (const one of inside) add(all, one, mine);
+    }
+    for (const child of node.children || []) walk(nodes.get(child), inside);
+  };
+  walk(profile.nodes[0], new Set());
+}
+console.log(`${total.toFixed(0)} ms of work\n    own ms   with calls  function`);
+[...own].sort((a, b) => b[1] - a[1]).slice(0, 30).forEach(([name, ms]) =>
+  console.log(`${ms.toFixed(1).padStart(10)} ${all.get(name).toFixed(1).padStart(12)}  ${name}`));
+'''
+
+[[profiler]]
+name = "the heap profiler of Node"
+programs = ["node"]
+measures = "memory"
+run = ["{program}", "--heap-prof", "--heap-prof-dir={data}", "{arguments}"]
+report = ["{program}", "{script}", "{data}"]
+script = '''
+const fs = require('fs'), path = require('path');
+const own = new Map();
+const walk = node => {
+  const { functionName, url, lineNumber } = node.callFrame;
+  const name = `${functionName || '(no name)'}  ${url.replace('file://', '')}:${lineNumber + 1}`;
+  own.set(name, (own.get(name) || 0) + node.selfSize);
+  node.children.forEach(walk);
+};
+for (const file of fs.readdirSync(process.argv[2]))
+  walk(JSON.parse(fs.readFileSync(path.join(process.argv[2], file))).head);
+console.log('What is still held at the end, by the function that made it:');
+[...own].filter(one => one[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 30).forEach(([name, size]) =>
+  console.log(`${(size / 1e6).toFixed(2).padStart(10)} MB  ${name}`));
+'''
+
+[[profiler]]
+name = "Flight Recorder"
+programs = ["java"]
+measures = "time"
+run = ["{program}", "-XX:StartFlightRecording=filename={data}.jfr,settings=profile", "{arguments}"]
+report = ["jfr", "view", "--width", "160", "hot-methods", "{data}.jfr"]
+needs = "jfr view needs a JDK of version 21 or newer."
+
+[[profiler]]
+name = "Flight Recorder"
+programs = ["java"]
+measures = "memory"
+run = ["{program}", "-XX:StartFlightRecording=filename={data}.jfr,settings=profile", "{arguments}"]
+report = ["jfr", "view", "--width", "160", "allocation-by-site", "{data}.jfr"]
+needs = "jfr view needs a JDK of version 21 or newer."
+
+[[profiler]]
+name = "the profiler of Go"
+programs = ["go"]
+first_argument = "test"
+measures = "time"
+run = ["{program}", "{arguments}", "-cpuprofile", "{data}", "-o", "{data}.test"]
+report = ["{program}", "tool", "pprof", "-top", "-nodecount=30", "{data}"]
+needs = "It works for the tests of one package at a time, and best with a benchmark: go test -run=^$ -bench=Name ./cart."
+
+[[profiler]]
+name = "the profiler of Go"
+programs = ["go"]
+first_argument = "test"
+measures = "memory"
+run = ["{program}", "{arguments}", "-memprofile", "{data}", "-o", "{data}.test"]
+report = ["{program}", "tool", "pprof", "-sample_index=alloc_space", "-top", "-nodecount=30", "{data}"]
+needs = "It works for the tests of one package at a time, and best with a benchmark: go test -run=^$ -bench=Name ./cart."
+
+[[starts_others]]
+programs = ["go"]
+instead = "Only go test can be measured directly. Otherwise build the program with go build and name it itself."
+
+[[profiler]]
+name = "dotnet-trace"
+programs = ["dotnet"]
+measures = "time"
+run = ["dotnet-trace", "collect", "--output", "{data}.nettrace", "--show-child-io", "--", "{program}", "{arguments}"]
+report = ["dotnet-trace", "report", "{data}.nettrace", "topN", "--number", "30"]
+needs = "dotnet-trace is installed with dotnet tool install --global dotnet-trace. Name the built file: dotnet bin/Release/net9.0/app.dll."
+
+[[profiler]]
+name = "StackProf"
+programs = ["ruby"]
+measures = "time"
+run = ["{program}", "-rstackprof", "{script}", "{data}", "{arguments}"]
+report = ["stackprof", "{data}", "--text", "--limit", "30"]
+needs = "It needs the gem stackprof."
+script = '''
+data = ARGV.shift
+StackProf.start(mode: :cpu)
+at_exit { StackProf.stop; StackProf.results(data) }
+$0 = ARGV.shift
+load $0
+'''
+
+[[profiler]]
+name = "StackProf"
+programs = ["ruby"]
+measures = "memory"
+run = ["{program}", "-rstackprof", "{script}", "{data}", "{arguments}"]
+report = ["stackprof", "{data}", "--text", "--limit", "30"]
+needs = "It needs the gem stackprof. It counts objects and not their size."
+script = '''
+data = ARGV.shift
+StackProf.start(mode: :object, interval: 1)
+at_exit { StackProf.stop; StackProf.results(data) }
+$0 = ARGV.shift
+load $0
+'''
+
+# For every other program: the tools of the system.
+
+[[profiler]]
+name = "sample"
+system = "macos"
+measures = "time"
+run = ["{program}", "{arguments}"]
+beside = ["/usr/bin/sample", "{name}", "{seconds}", "-wait", "-mayDie", "-file", "{data}"]
+report = ["sed", "-n", "/^Sort by top of stack/,/^Binary/p", "{data}"]
+needs = "Each number is about a millisecond in which the program was in that function. Without debug information the names are missing."
+
+[[profiler]]
+name = "perf"
+system = "linux"
+measures = "time"
+run = ["perf", "record", "--call-graph", "dwarf", "-o", "{data}", "--", "{program}", "{arguments}"]
+report = ["perf", "report", "--stdio", "--no-children", "-g", "none", "--percent-limit", "0.5", "-i", "{data}"]
+needs = "perf must be installed, and the system must allow it: kernel.perf_event_paranoid at most 2."
+
+[[profiler]]
+name = "time"
+system = "macos"
+measures = "memory"
+run = ["/usr/bin/time", "-l", "-o", "{data}", "{program}", "{arguments}"]
+needs = "It shows how much memory the whole program used, and not which function."
+
+[[profiler]]
+name = "time"
+system = "linux"
+measures = "memory"
+run = ["/usr/bin/time", "-v", "-o", "{data}", "{program}", "{arguments}"]
+needs = "It shows how much memory the whole program used, and not which function."

@@ -71,6 +71,13 @@ pub(super) const BUILDS: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// Commands that correct code, although one of their words sounds like harm.
+pub(super) const CORRECTS: &[(&str, &str)] = &[
+    ("dart", "fix"),
+    ("mvn", "spotless:apply"),
+    ("mvnw", "spotless:apply"),
+];
+
 /// Words that mean harm, whichever program they are given to.
 pub(super) const HARMS: &[&str] = &[
     "apply",

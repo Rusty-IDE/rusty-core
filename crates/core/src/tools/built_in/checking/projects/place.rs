@@ -106,6 +106,7 @@ pub async fn exists(files: &dyn Files, path: &WorkspacePath) -> bool {
             | FileError::BelongsToGit
             | FileError::NotAllowed(_)
             | FileError::BadPattern(_)
+            | FileError::Library(_)
             | FileError::Cancelled
             | FileError::Unavailable(_),
         ) => false,

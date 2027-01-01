@@ -1,0 +1,124 @@
+# Where the libraries of each kind of project lie.
+#
+# - found_by: the files that show such a project. They also name the versions.
+# - locked: finds the version in them, as a regular expression. Names of its groups can be used in `places`.
+# - places: folders, the best first. They count from the folder of the project, `~` is the home folder, and `$NAME` a variable
+#   of the system. `*` stands for anything in one name. An archive is unpacked.
+# - missing: what to do when it is not there.
+#
+# Words in braces come from the name that was asked for: {name}, {lower} in small letters, {python} with `_` for `-`, {go} with
+# `!a` for `A`, and for `org.slf4j:slf4j-api` {group}, {group_path} and {artifact}.
+
+[[kind]]
+name = "Cargo"
+found_by = ["Cargo.lock"]
+locked = [
+  'name = "{name}"\nversion = "(?P<version>[^"]+)"\nsource = "registry',
+  'name = "{name}"\nversion = "(?P<version>[^"]+)"\nsource = "git\+[^"]*/(?P<repository>[^/"?#]+?)(?:\.git)?(?:\?[^"#]*)?#(?P<commit>[0-9a-f]{7})',
+]
+places = [
+  "$CARGO_HOME/registry/src/*/{name}-{version}",
+  "~/.cargo/registry/src/*/{name}-{version}",
+  "~/.cargo/git/checkouts/{repository}-*/{commit}/crates/{name}",
+  "~/.cargo/git/checkouts/{repository}-*/{commit}/{name}",
+  "~/.cargo/git/checkouts/{repository}-*/{commit}",
+]
+missing = "run_check with the check install gets it."
+
+[[kind]]
+name = "npm"
+found_by = ["package.json"]
+places = ["node_modules/{name}"]
+missing = "run_check with the check install gets it."
+
+[[kind]]
+name = "Go"
+found_by = ["go.mod"]
+locked = ['(?m)^\s*(?:require\s+)?{name} (?P<version>v\S+)']
+places = ["vendor/{name}", "$GOMODCACHE/{go}@{version}", "$GOPATH/pkg/mod/{go}@{version}", "~/go/pkg/mod/{go}@{version}"]
+missing = "run_check with the check install gets it."
+
+[[kind]]
+name = "Python"
+found_by = ["pyproject.toml", "requirements.txt", "setup.py", "setup.cfg", "Pipfile"]
+places = [
+  ".venv/lib/python*/site-packages/{name}",
+  ".venv/lib/python*/site-packages/{python}",
+  "venv/lib/python*/site-packages/{name}",
+  "venv/lib/python*/site-packages/{python}",
+  ".venv/Lib/site-packages/{python}",
+  "$VIRTUAL_ENV/lib/python*/site-packages/{python}",
+]
+missing = "Use the name one imports. It is only found in an environment in the project, such as .venv."
+
+[[kind]]
+name = "Java"
+found_by = ["pom.xml", "build.gradle", "build.gradle.kts", "libs.versions.toml"]
+locked = ['{group}:{artifact}:(?P<version>[0-9][^"\x27\s]*)', '<artifactId>{artifact}</artifactId>\s*<version>(?P<version>[0-9][^<]*)</version>']
+places = [
+  "~/.m2/repository/{group_path}/{artifact}/{version}/{artifact}-{version}-sources.jar",
+  "$GRADLE_USER_HOME/caches/modules-2/files-2.1/{group}/{artifact}/{version}/*/{artifact}-{version}-sources.jar",
+  "~/.gradle/caches/modules-2/files-2.1/{group}/{artifact}/{version}/*/{artifact}-{version}-sources.jar",
+]
+missing = """Java libraries are named library:GROUP:ARTIFACT, and their sources are only there when somebody asked for them. Maven \
+gets them, also for Gradle: mvn dependency:get -Dartifact=GROUP:ARTIFACT:VERSION:jar:sources"""
+
+[[kind]]
+name = ".NET"
+found_by = ["*.csproj", "*.fsproj", "*.vbproj", "Directory.Packages.props"]
+locked = ['(?i)Include="{name}"\s+Version="(?P<version>[0-9][^"]*)"']
+places = ["$NUGET_PACKAGES/{lower}/{version}", "~/.nuget/packages/{lower}/{version}"]
+missing = "run_check with the check install gets it."
+
+[[kind]]
+name = "PHP"
+found_by = ["composer.json"]
+places = ["vendor/{name}"]
+missing = "run_check with the check install gets it."
+
+[[kind]]
+name = "Ruby"
+found_by = ["Gemfile.lock"]
+locked = ['(?m)^    {name} \((?P<version>[^)]+)\)']
+places = [
+  "vendor/bundle/ruby/*/gems/{name}-{version}",
+  "$GEM_HOME/gems/{name}-{version}",
+  "~/.rbenv/versions/*/lib/ruby/gems/*/gems/{name}-{version}",
+  "~/.rvm/gems/*/gems/{name}-{version}",
+  "~/.asdf/installs/ruby/*/lib/ruby/gems/*/gems/{name}-{version}",
+  "~/.local/share/mise/installs/ruby/*/lib/ruby/gems/*/gems/{name}-{version}",
+  "~/.gem/ruby/*/gems/{name}-{version}",
+  "/opt/homebrew/lib/ruby/gems/*/gems/{name}-{version}",
+]
+missing = "run_check with the check install gets it."
+
+[[kind]]
+name = "Dart"
+found_by = ["pubspec.lock"]
+locked = ['(?m)^  {name}:\n(?:    .*\n)*?    version: "(?P<version>[^"]+)"']
+places = ["$PUB_CACHE/hosted/*/{name}-{version}", "~/.pub-cache/hosted/*/{name}-{version}"]
+missing = "run_check with the check install gets it."
+
+[[kind]]
+name = "Elixir"
+found_by = ["mix.exs"]
+places = ["deps/{name}"]
+missing = "run_check with the check install gets it."
+
+[[kind]]
+name = "Swift"
+found_by = ["Package.swift"]
+places = [".build/checkouts/{name}"]
+missing = "run_check with the check install gets it."
+
+[[kind]]
+name = "CMake"
+found_by = ["CMakeLists.txt"]
+places = ["build/_deps/{name}-src", "build/_deps/{lower}-src"]
+missing = "CMake gets it when it prepares the build folder."
+
+[[kind]]
+name = "Terraform"
+found_by = ["*.tf", "*.tofu"]
+places = [".terraform/modules/{name}"]
+missing = "run_check with the check install gets it."

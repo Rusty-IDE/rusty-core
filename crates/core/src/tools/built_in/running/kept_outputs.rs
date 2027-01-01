@@ -32,7 +32,7 @@ struct Outputs {
 
 /// The full output of one command, the text of one page, or one answer of an MCP server.
 #[derive(Clone)]
-pub(super) struct KeptOutput {
+pub(in super::super) struct KeptOutput {
     conversation: ConversationId,
     number: u32,
     /// The command, the address of the page or the tool, for the model.
@@ -96,7 +96,11 @@ impl KeptOutputs {
     }
 
     /// The output with this number. Another chat's is not found.
-    pub(super) fn get(&self, conversation: ConversationId, number: u32) -> Option<KeptOutput> {
+    pub(in super::super) fn get(
+        &self,
+        conversation: ConversationId,
+        number: u32,
+    ) -> Option<KeptOutput> {
         let outputs = self.outputs.lock().unwrap_or_else(PoisonError::into_inner);
         let wanted =
             |kept: &&KeptOutput| kept.number == number && kept.conversation == conversation;

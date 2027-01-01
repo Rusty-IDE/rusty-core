@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use super::{KeyProvider, OwnServer, ServerFormat};
+use super::{KeyProvider, OwnServer, QwenRegion, ServerFormat};
 use crate::{
     models::{Integration, KeyPlace},
     protocol::{CredentialName, ModelInfo, ModelInput, Reply},
@@ -35,6 +35,10 @@ const GO: Create = |provider| KeyProvider::opencode_go(provider, key());
 const OPENAI: Create = |provider| KeyProvider::openai(provider, key());
 const ANTHROPIC: Create = |provider| KeyProvider::anthropic(provider, key());
 const MISTRAL: Create = |provider| KeyProvider::mistral(provider, key());
+const DEEPSEEK: Create = |provider| KeyProvider::deepseek(provider, key());
+const QWEN: Create = |provider| KeyProvider::qwen(QwenRegion::Singapore, provider, key());
+const TOKEN_PLAN: Create = |provider| KeyProvider::qwen_token_plan(provider, key());
+const CODING_PLAN: Create = |provider| KeyProvider::qwen_coding_plan(provider, key());
 const OWN: Create = |provider| KeyProvider::own_server("lab", own_server(), provider, key());
 
 /// It wants a key, and speaks Chat Completions.

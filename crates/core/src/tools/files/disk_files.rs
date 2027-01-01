@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     change_all::{change_all, check},
     file_source::{find_in, FileSource},
-    walk::{walk, Selection},
+    walk::{walk, Owner, Selection},
     ChangeRefused, FileChange, FileError, ListEntry, SearchQuery, SearchResult,
 };
 use crate::protocol::{Fact, WorkspacePath};
@@ -24,6 +24,7 @@ use crate::protocol::{Fact, WorkspacePath};
 #[derive(Clone)]
 pub struct DiskFiles {
     workspace: PathBuf,
+    owner: Owner,
     changing: Arc<Mutex<()>>,
 }
 
@@ -32,7 +33,16 @@ impl DiskFiles {
     pub fn new(workspace: &Path) -> Result<Self, FileError> {
         Ok(Self {
             workspace: workspace.canonicalize().map_err(file_error)?,
+            owner: Owner::Project,
             changing: Arc::default(),
+        })
+    }
+
+    /// The source of a library. Nobody changes it.
+    pub(super) fn of_library(folder: &Path) -> Result<Self, FileError> {
+        Ok(Self {
+            owner: Owner::Library,
+            ..Self::new(folder)?
         })
     }
 
@@ -113,7 +123,7 @@ impl FileSource for DiskFiles {
     ) -> Result<BTreeSet<ListEntry>, FileError> {
         let start = self.inside(&selection.folder)?;
         fs::metadata(&start).map_err(file_error)?;
-        walk(&self.workspace, &start, selection, cancel)
+        walk((&self.workspace, self.owner), &start, selection, cancel)
     }
 
     fn change_all(&self, changes: &[FileChange]) -> Result<Vec<Fact>, ChangeRefused> {

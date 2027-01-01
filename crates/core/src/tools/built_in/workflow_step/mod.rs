@@ -1,27 +1,28 @@
 //! The tool that ends the steps of a workflow.
+//!
+//! For a plan, `milestones.rs` adds what a workflow does not need: a review by a second agent, and a point to go back to.
 
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+mod arguments;
+mod milestones;
+
+use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
-use schemars::JsonSchema;
-use serde::Deserialize;
 use tokio::sync::Mutex;
 
-use super::running::{AnsweredCommand, KeptOutputs};
+use self::{
+    arguments::{StepAction, StepArguments},
+    milestones::{Milestones, Reviewed},
+};
+use super::running::{AnsweredCommand, KeptOutputs, PROOF_LIMITS};
 use crate::{
     protocol::{
-        Access, Action, Approval, ApprovalRequest, Approver, Command, CommandLimits, DoneStep,
-        Fact, OpenWorkflow, Risk, RunScope, StepEnd, Timeout, ToolName, ToolOutcome, ToolProblem,
-        WorkflowStep, WORKFLOW_STEP,
+        Access, Action, Approval, ApprovalRequest, Approver, Command, DoneStep, Fact, OpenWorkflow,
+        Risk, RunScope, StepEnd, Timeout, ToolName, ToolOutcome, ToolProblem, WorkflowStep,
+        WORKFLOW_STEP,
     },
-    tools::{Commands, ToolAbout, TypedTool, WorkflowWork},
+    tools::{Commands, ToolAbout, ToolEnvironment, TypedTool, WorkflowWork},
     workflows::{commands_of, current_step},
-};
-
-/// How long a proof may take. It can be a whole build with its tests.
-const LIMITS: CommandLimits = CommandLimits {
-    total: Duration::from_secs(30 * 60),
-    quiet: Some(Duration::from_secs(10 * 60)),
 };
 
 /// Ends steps, and is the only way to do it. The facts of the chat hold every step that ended, so the next run goes on from
@@ -32,34 +33,8 @@ pub struct EndStep {
     approver: Arc<dyn Approver>,
     commands: Arc<dyn Commands>,
     outputs: Arc<KeptOutputs>,
-}
-
-/// What to do with the current step.
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct StepArguments {
-    /// The number of the current step.
-    step: usize,
-    /// What to do with it.
-    action: StepAction,
-    /// For `done`, what you did and how you know that it is right. For `skip`, why the step is not needed. For `wait`, your
-    /// question. The user reads it.
-    text: String,
-    /// Values that became known in this step, by their names, such as the new version. Only for `done`.
-    #[serde(default)]
-    values: BTreeMap<String, String>,
-}
-
-/// What can be done with a step.
-#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum StepAction {
-    /// It is done.
-    Done,
-    /// It is not needed this time. The user has to agree.
-    Skip,
-    /// Only the user can help. The step stays open.
-    Wait,
+    /// `None` when it is not a plan.
+    milestones: Option<Milestones>,
 }
 
 impl EndStep {
@@ -67,17 +42,20 @@ impl EndStep {
     pub fn new(
         work: &WorkflowWork,
         commands: Arc<dyn Commands>,
-        outputs: Arc<KeptOutputs>,
+        environment: &ToolEnvironment,
     ) -> Self {
+        let is_plan = work.open.workflow.name.is_plan();
         Self {
             open: Mutex::new(work.open.clone()),
             approver: work.approver.clone(),
             commands,
-            outputs,
+            outputs: environment.outputs.clone(),
+            milestones: is_plan.then(|| Milestones::new(environment)),
         }
     }
 
-    /// Ends a step that is done: checks the values, runs its proofs, and asks the user when the step says so.
+    /// Ends a step that is done: checks the values, runs its proofs, has it reviewed when it is a milestone, and asks the
+    /// user when the step says so or the review does not come to an end.
     async fn done(
         &self,
         open: &OpenWorkflow,
@@ -86,7 +64,7 @@ impl EndStep {
         scope: &RunScope,
     ) -> Result<Ended, ToolOutcome> {
         let StepArguments { values, text, .. } = arguments;
-        let commands = commands_of(open, &values, LIMITS).map_err(not_ended)?;
+        let commands = commands_of(open, &values, PROOF_LIMITS).map_err(not_ended)?;
         let mut facts = Vec::new();
         for command in commands {
             facts.push(self.prove(command, scope).await?);
@@ -96,15 +74,26 @@ impl EndStep {
         } else {
             StepEnd::Proven
         };
-        if step.asks_user {
-            let report = with_values(&text, &values);
+        let Reviewed {
+            review,
+            user_decides,
+        } = match &self.milestones {
+            Some(milestones) => milestones.review(open, step, &text, scope).await?,
+            None => Reviewed::default(),
+        };
+        if step.asks_user || user_decides {
+            let report = with_values(&text, &values) + &about_review(review.as_deref());
             let question = question(open, step, end, report);
             self.ask(question, scope).await?;
             if end == StepEnd::NotProven {
                 end = StepEnd::Agreed;
             }
         }
-        let done = DoneStep { end, values };
+        let done = DoneStep {
+            report: text,
+            review,
+            ..DoneStep::new(end, values)
+        };
         Ok(Ended { done, facts })
     }
 
@@ -115,39 +104,14 @@ impl EndStep {
             commands: self.commands.clone(),
             outputs: self.outputs.clone(),
         };
-        let name = command.name();
-        let outcome = command.answer(scope).await;
-        let passed = Fact::CommandRan {
-            command: name.clone(),
-            exit: Some(0),
-        };
-        if outcome.facts().contains(&passed) {
-            return Ok(passed);
-        }
-        let explained = |text: &str| {
+        let explained = |name: &str, text: &str| {
             format!(
                 "The step is not done yet, because `{name}` did not pass:\n{text}\n\nCorrect the cause and report the step \
                  again. When something is only not ready yet, such as a build on a server, wait for it with a command that \
                  waits. When the command itself is wrong, tell the user."
             )
         };
-        Err(match outcome {
-            ToolOutcome::Done { text, facts } => ToolOutcome::Failed {
-                problem: ToolProblem::WorkFailed,
-                text: explained(&text),
-                facts,
-            },
-            ToolOutcome::Failed {
-                problem,
-                text,
-                facts,
-            } => ToolOutcome::Failed {
-                problem,
-                text: explained(&text),
-                facts,
-            },
-            stopped @ ToolOutcome::Stopped { .. } => stopped,
-        })
+        command.must_pass(explained, scope).await
     }
 
     async fn ask(&self, action: Action, scope: &RunScope) -> Result<(), ToolOutcome> {
@@ -213,14 +177,22 @@ impl TypedTool for EndStep {
             StepAction::Wait => return waits(),
             StepAction::Done => self.done(&open, step, arguments, scope).await,
             StepAction::Skip => {
-                let question = question(&open, step, StepEnd::Skipped, arguments.text);
-                self.ask(question, scope).await.map(|()| Ended::skipped())
+                let why = arguments.text;
+                let question = question(&open, step, StepEnd::Skipped, why.clone());
+                let asked = self.ask(question, scope).await;
+                asked.map(|()| Ended::skipped(why))
             }
         };
-        let Ended { done, mut facts } = match ended {
+        let Ended {
+            mut done,
+            mut facts,
+        } = match ended {
             Ok(ended) => ended,
             Err(outcome) => return outcome,
         };
+        if let Some(milestones) = &self.milestones {
+            done.point = milestones.end().await;
+        }
         open.done.push(done.clone());
         facts.push(Fact::WorkflowStepEnded(done));
         let text = current_step(&open);
@@ -235,10 +207,10 @@ struct Ended {
 }
 
 impl Ended {
-    fn skipped() -> Self {
+    fn skipped(why: String) -> Self {
         let done = DoneStep {
-            end: StepEnd::Skipped,
-            values: BTreeMap::new(),
+            report: why,
+            ..DoneStep::new(StepEnd::Skipped, BTreeMap::new())
         };
         let facts = Vec::new();
         Self { done, facts }
@@ -252,6 +224,10 @@ fn question(open: &OpenWorkflow, step: &WorkflowStep, end: StepEnd, report: Stri
         end,
         report,
     }
+}
+
+fn about_review(review: Option<&str>) -> String {
+    review.map_or_else(String::new, |review| format!("\n\nThe review: {review}"))
 }
 
 fn with_values(report: &str, values: &BTreeMap<String, String>) -> String {

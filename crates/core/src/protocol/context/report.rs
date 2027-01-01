@@ -82,4 +82,6 @@ pub enum CompactionMethod {
     Summary,
     /// The older entries were left out, because no summary could be written. The task list and the names of files stay.
     LeftOut,
+    /// The next milestone of a plan began. The plan and the reports about the earlier ones stay.
+    NewMilestone,
 }

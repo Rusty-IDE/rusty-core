@@ -10,6 +10,8 @@
 //! `chat_changes.rs` keeps the open changes of a chat, of both kinds, until the user decides. `choice.rs` is what the user can decide afterwards, the same for both kinds: which files changed, and what to do with
 //! each.
 //!
+//! `libraries` lets tools read the sources of the libraries a project uses.
+//!
 //! `walk.rs` finds files, `find_lines.rs` searches in them, and `change_all.rs` makes several changes or none, with
 //! `swap.rs`.
 
@@ -20,6 +22,7 @@ mod disk_files;
 mod file_source;
 mod find_lines;
 mod interface;
+mod libraries;
 mod open_changes;
 mod review;
 mod swap;
@@ -36,6 +39,7 @@ pub use interface::{
     ChangeRefused, EntryKind, Expected, FileChange, FileContent, FileError, Files, ListEntry,
     ListQuery, Listing, SearchFor, SearchHit, SearchQuery, SearchResult,
 };
+pub use libraries::{Libraries, WithLibraries};
 pub use open_changes::OpenChanges;
 pub use review::AskingFiles;
 pub(super) use swap::write_whole;

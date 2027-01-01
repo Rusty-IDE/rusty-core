@@ -14,7 +14,7 @@ use crate::{
     protocol::{Clock, Credentials, Host, Reason, SystemClock, WorkRater},
     run::{CasesClosed, FinishCheck, NoFailedCheck, TasksDone, TasksNotDropped, WorkflowFinished},
     session::{ActiveRuns, RememberingApprover},
-    tools::{BuiltInTools, ToolSource, WorkspaceFolder},
+    tools::{BuiltInTools, LastingJobs, ToolSource, WorkspaceFolder},
 };
 
 /// Builds a [`Core`]. What is required goes into `new`, so a core without it cannot be built.
@@ -135,6 +135,7 @@ impl CoreBuilder {
             contexts: Arc::new(Contexts::new(self.stores.conversations.clone(), texts)),
             catalog: ModelCatalog::new(self.clock.clone()),
             outputs: Arc::default(),
+            lasting_jobs: LastingJobs::default(),
             events,
             active,
             credentials: self.credentials,

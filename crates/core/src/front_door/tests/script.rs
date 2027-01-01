@@ -13,9 +13,9 @@ use uuid::Uuid;
 use crate::{
     models::{Integration, ModelList},
     protocol::{
-        Abilities, CallId, Cost, CredentialName, IntegrationName, Model, ModelError, ModelInfo,
-        ModelInput, ModelName, Reply, ReplyPart, RunScope, StopReason, Tokens, ToolArguments,
-        ToolCallRequest, Usage,
+        Abilities, CallId, Cost, CredentialName, Detail, IntegrationName, Model, ModelError,
+        ModelInfo, ModelInput, ModelName, Reply, ReplyPart, RunScope, StopReason, Tokens,
+        ToolArguments, ToolCallRequest, Usage,
     },
 };
 
@@ -27,6 +27,8 @@ pub enum Turn {
     Calls(Vec<(&'static str, Value)>),
     /// Waits until the test goes on, or the run is stopped.
     WaitFor(Arc<Notify>, &'static str),
+    /// The provider cannot be reached.
+    Offline,
     Crash,
 }
 
@@ -127,6 +129,9 @@ impl Model for ScriptedModel {
                 () = go_on.notified() => Ok(says(text)),
                 () = scope.cancel.cancelled() => Err(ModelError::Cancelled),
             },
+            Turn::Offline => Err(ModelError::Temporary(Detail {
+                text: "no network".into(),
+            })),
             Turn::Crash => panic!("a bug, as this test wants"),
         }
     }

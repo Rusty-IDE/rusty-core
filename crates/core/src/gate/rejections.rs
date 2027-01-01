@@ -41,7 +41,10 @@ fn workflow_cannot_start(
     available: &Available,
     tools: &[ToolRule],
 ) -> Option<String> {
-    let starts = matches!(recipe.workflow, Some(WorkflowChoice::Start(_)));
+    let starts = matches!(
+        recipe.workflow,
+        Some(WorkflowChoice::Start(_) | WorkflowChoice::StartText { .. })
+    );
     let can_end_steps = is_allowed(&ToolName(WORKFLOW_STEP.into()), tools);
     (starts && available.workflow.is_ok() && !can_end_steps)
         .then(|| "A workflow can only be started in execute mode, with all tools.".into())

@@ -3,24 +3,33 @@
 use std::{fs, io, path::Path};
 
 use super::{
-    skill_file::{read_old_skill, read_skill},
+    skill_file::{ignored_line, read_old_skill, read_skill},
     ways_of_working::{read_ways, USUAL_WAYS, WAYS_FILE},
 };
 use crate::protocol::{Origin, Reason, Skill, SkillName, WayOfWorking};
 
 const FOLDER: &str = ".rusty/skills";
 
-const BUILT_IN: [&str; 10] = [
+const BUILT_IN: [&str; 19] = [
     include_str!("built_in/build.md"),
     include_str!("built_in/architecture.md"),
     include_str!("built_in/design.md"),
     include_str!("built_in/investigation.md"),
     include_str!("built_in/fix.md"),
     include_str!("built_in/refactor.md"),
+    include_str!("built_in/performance.md"),
+    include_str!("built_in/review.md"),
     include_str!("built_in/infrastructure.md"),
     include_str!("built_in/guidelines.md"),
     include_str!("built_in/workflow-author.md"),
-    include_str!("built_in/spec.md"),
+    include_str!("built_in/spec-write.md"),
+    include_str!("built_in/spec-design.md"),
+    include_str!("built_in/spec-build.md"),
+    include_str!("built_in/spec-archive.md"),
+    include_str!("built_in/long-task.md"),
+    include_str!("built_in/setup.md"),
+    include_str!("built_in/upgrade.md"),
+    include_str!("built_in/long-build.md"),
 ];
 
 /// The skills of a project.
@@ -81,32 +90,26 @@ fn all_skills(project: &Path) -> FoundSkills {
         } else {
             format!("{FOLDER}/{name}/SKILL.md")
         };
-        let added = read(&project.join(&path)).and_then(|skill| found.add(skill));
-        if let Err(problem) = added {
+        if let Err(problem) = found.read(project, &path) {
             found.problem(&path, &problem);
         }
     }
     found
 }
 
-/// `None` when there is no skill, or a guide of the old core.
-fn read(path: &Path) -> Result<Option<Skill>, String> {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
+/// `None` when there is no such file.
+fn text_of(path: &Path) -> Result<Option<String>, String> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
         Err(problem) => {
             use io::ErrorKind::{NotADirectory, NotFound};
             let is_other_file = matches!(problem.kind(), NotFound | NotADirectory);
-            return if is_other_file {
+            if is_other_file {
                 Ok(None)
             } else {
                 Err(problem.to_string())
-            };
+            }
         }
-    };
-    if path.extension().is_some_and(|ending| ending == "json") {
-        read_old_skill(&text).map(Some)
-    } else {
-        read_skill(&text, Origin::Project)
     }
 }
 
@@ -115,10 +118,27 @@ impl FoundSkills {
         self.problems.push(Reason(format!("{path}: {problem}")));
     }
 
-    fn add(&mut self, skill: Option<Skill>) -> Result<(), String> {
-        let Some(skill) = skill else {
+    /// Adds the skill in this file. The skill is used too when a line of its head is ignored, but the user is told.
+    fn read(&mut self, project: &Path, path: &str) -> Result<(), String> {
+        let Some(text) = text_of(&project.join(path))? else {
             return Ok(());
         };
+        if path.ends_with(".json") {
+            return self.add(read_old_skill(&text)?);
+        }
+        let Some(skill) = read_skill(&text, Origin::Project)? else {
+            return Ok(());
+        };
+        if let Some(line) = ignored_line(&text) {
+            let problem = format!(
+                "a line of its head is ignored, because it belongs to nothing. Indent it, or write the value in one line: {line}"
+            );
+            self.problem(path, &problem);
+        }
+        self.add(skill)
+    }
+
+    fn add(&mut self, skill: Skill) -> Result<(), String> {
         let name = &skill.name.0;
         if skill.name == SkillName::usual() {
             return Err(format!("the name \"{name}\" is taken. Give it another one"));

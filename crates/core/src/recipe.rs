@@ -37,6 +37,9 @@ pub struct Recipe {
     pub small_model: Option<ModelRef>,
     /// Which tools may ask it.
     pub smart_tools: SmartTools,
+    /// Judges the milestones of a plan, and whether a goal is reached. `None`: the model that does the work.
+    #[serde(default)]
+    pub reviewer: Option<ModelRef>,
     /// The form of the final answer.
     pub answer: ReplyFormat,
     /// What to put into the context.
@@ -128,6 +131,7 @@ impl RecipeBuilder {
                 models,
                 small_model: None,
                 smart_tools: SmartTools::default(),
+                reviewer: None,
                 answer: ReplyFormat::default(),
                 context: ContextDraft {
                     name: ContextName("main".into()),
@@ -180,6 +184,12 @@ impl RecipeBuilder {
     /// Uses this small model for summaries and helpers.
     pub fn small_model(mut self, model: ModelRef) -> Self {
         self.recipe.small_model = Some(model);
+        self
+    }
+
+    /// Has work judged by this model.
+    pub fn reviewer(mut self, model: ModelRef) -> Self {
+        self.recipe.reviewer = Some(model);
         self
     }
 

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use super::release;
 use crate::{
-    protocol::{DoneStep, OpenWorkflow, StepEnd},
+    protocol::{DoneStep, OpenWorkflow, StepEnd, WorkflowName},
     workflows::{current_step, whole_workflow},
 };
 
@@ -13,7 +13,7 @@ fn ended(end: StepEnd, values: &[(&str, &str)]) -> DoneStep {
     let values: BTreeMap<_, _> = values
         .map(|(name, value)| ((*name).into(), (*value).into()))
         .collect();
-    DoneStep { end, values }
+    DoneStep::new(end, values)
 }
 
 #[test]
@@ -77,4 +77,19 @@ fn the_end_says_what_nobody_proved() {
     ] {
         assert!(told.contains(part), "{part}: {told}");
     }
+}
+
+#[test]
+fn a_plan_is_built_as_it_is_and_not_kept_for_the_next_time() {
+    let mut plan = release();
+    plan.name = WorkflowName("plans/release".into());
+    let mut open = OpenWorkflow::new(plan);
+    let told = whole_workflow(&open);
+    assert!(
+        told.contains("Its steps are milestones") && !told.contains("workflow"),
+        "{told}"
+    );
+    open.done = vec![ended(StepEnd::Proven, &[]); 3];
+    let told = current_step(&open);
+    assert!(told.ends_with("or was left out."), "{told}");
 }

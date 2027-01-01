@@ -40,6 +40,7 @@ fn used_until_now(events: &[SavedEvent], now: Timestamp) -> Used {
             | RunEvent::Rejected(_)
             | RunEvent::ServerMissing { .. }
             | RunEvent::InputBuilt(_)
+            | RunEvent::SmartToolAsked { .. }
             | RunEvent::ToolDecided { .. }
             | RunEvent::ApprovalAnswered { .. }
             | RunEvent::FinishChecked(_)

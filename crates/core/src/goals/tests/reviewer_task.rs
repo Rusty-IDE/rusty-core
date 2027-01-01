@@ -65,7 +65,7 @@ fn it_reads_what_happened_and_how_old_it_is() {
     for part in [
         "<goal>\nthe goal\n</goal>\nLater the user wrote:\n<message>\nand a change\n</message>",
         "changed more:\n- a.txt\n- b.txt\n\n",
-        "- build in app: passed, before the last change of a file\n",
+        "- build in app: passed, and later b.txt changed\n",
         "- test in app: passed, but looked only at a part\n",
         "- sessions (cancelled, so look whether the goal needs it)",
         "The last review:\nThe port is missing.",
@@ -86,4 +86,34 @@ fn a_long_list_of_files_is_cut_and_an_empty_one_is_named() {
     goal.note(&facts);
     let told = task(&goal, &facts);
     assert!(told.contains("- and 5 more\n"), "{told}");
+}
+
+/// A chat of 2027-01-01 could not end: the agent ran its checks as commands, which the reviewer never heard of, and each note of
+/// the result made the checks look old.
+#[test]
+fn a_command_counts_as_a_check_and_a_note_about_it_is_named() {
+    let ran = |command: &str, exit| Fact::CommandRan {
+        command: command.into(),
+        exit,
+    };
+    let facts = [
+        ran("cargo test", Some(1)),
+        change("a.rs"),
+        ran("cargo test", Some(0)),
+        ran("cargo run", None),
+        change("verification.md"),
+        ran("cargo fmt", Some(0)),
+    ];
+    let told = task(&OpenGoal::default(), &facts);
+    let expected = "with their real results:\n\
+                    - `cargo test`: exit code 0, and later verification.md changed\n\
+                    - `cargo run`: it was stopped, and later verification.md changed\n\
+                    - `cargo fmt`: exit code 0\n\n";
+    assert!(told.contains(expected), "{told}");
+    let many: Vec<_> = (0..7).map(|number| change(&number.to_string())).collect();
+    let told = task(&OpenGoal::default(), &[&facts[..1], &many].concat());
+    assert!(
+        told.contains("later 0, 1, 2, 3, 4 and 2 more changed"),
+        "{told}"
+    );
 }

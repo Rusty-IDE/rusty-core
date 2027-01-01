@@ -1,25 +1,24 @@
 //! The core, ready to use.
 
-use std::{cmp::Reverse, fmt::Display, sync::Arc};
+use std::{cmp::Reverse, sync::Arc};
 
 use super::{
     parts::CoreParts,
-    settle::{keep_changes, open_changes, undo_changes},
+    settle::{go_back, keep_changes, open_changes, undo_changes},
     start_run::start_run,
-    RunHandle, SettleError,
+    RunHandle, SettleError, StartError,
 };
 use crate::{
     context::conversation::{AppSettings, ChatSummary, Pin},
     models::{Freshness, Integration, ModelList, Quota},
     protocol::{
-        ConversationId, CredentialName, EntryNumber, IntegrationName, ModelError, Reason,
-        Rejection, RunId, RunSummary, SavedEntry, SavedEvent, Sequence, SkillName, StoreError,
-        WorkNotes,
+        ConversationId, CredentialName, EntryNumber, IntegrationName, ModelError, PointId, RunId,
+        RunSummary, SavedEntry, SavedEvent, Sequence, SkillName, StoreError, WorkNotes,
     },
     recipe::Recipe,
-    session::{close_broken_runs, DeleteError, LeaseError},
+    session::{close_broken_runs, DeleteError},
     skills::FoundSkills,
-    tools::{Changes, Decisions},
+    tools::{Changes, Decisions, LastingJobs},
     workflows::FoundWorkflows,
 };
 
@@ -65,6 +64,12 @@ impl Core {
         };
         let events = self.parts.stores.events.clone();
         RunHandle::follow(controls, events, after).await.map(Some)
+    }
+
+    /// The background jobs that go on after the run that started them. `RunEvent::JobStarted` tells of each. End them before
+    /// the app closes the project.
+    pub fn lasting_jobs(&self) -> &LastingJobs {
+        &self.parts.lasting_jobs
     }
 
     /// The models an account can use, for the app's model list.
@@ -178,6 +183,7 @@ impl Core {
     /// deleted, that is an error, and the chat is listed from the file again, so the user sees it and can retry.
     pub async fn delete_chat(&self, conversation: ConversationId) -> Result<(), DeleteError> {
         self.parts.stores.remover.delete(conversation).await?;
+        self.parts.lasting_jobs.forget(conversation).await;
         if let Some(old_chats) = &self.parts.old_chats {
             old_chats.delete(conversation).await?;
         }
@@ -220,6 +226,19 @@ impl Core {
         undo_changes(conversation, decisions, &self.parts).await
     }
 
+    /// Goes back to the end of a milestone of a plan, see [`DoneStep::point`](crate::protocol::DoneStep). The files are as they were
+    /// then, and the next message goes on with the milestone after it. The app must have asked the user.
+    ///
+    /// Fails with `NothingOpen` when nothing happened since, or when the changes were kept and the point is gone.
+    pub async fn go_back(
+        &self,
+        conversation: ConversationId,
+        point: PointId,
+        decisions: &Decisions,
+    ) -> Result<(), SettleError> {
+        go_back(conversation, point, decisions, &self.parts).await
+    }
+
     /// The saved events of a run after `after`, also when the run is over.
     pub async fn events(&self, run: RunId, after: Sequence) -> Result<Vec<SavedEvent>, StoreError> {
         self.parts.stores.events.read(run, after).await
@@ -244,43 +263,4 @@ pub struct OpenChat {
     pub open_skill: SkillName,
     /// The app's settings, if it saved any.
     pub app_settings: Option<AppSettings>,
-}
-
-/// A run could not start.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum StartError {
-    /// The gatekeeper refused. The reasons are for the user.
-    #[error("the request was refused: {0:?}")]
-    Rejected(Rejection),
-    /// Another run uses the conversation. Send the message to that run instead.
-    #[error("the conversation is used by another run")]
-    ConversationInUse {
-        /// That run.
-        by: RunId,
-    },
-    /// Something the core needs did not work.
-    #[error("the run cannot start: {}", .0.0)]
-    Unavailable(Reason),
-}
-
-impl StartError {
-    /// Something did not work, and this is why.
-    pub(super) fn because(problem: impl Display) -> Self {
-        Self::Unavailable(Reason::new(problem.to_string()))
-    }
-}
-
-impl From<StoreError> for StartError {
-    fn from(problem: StoreError) -> Self {
-        Self::because(problem)
-    }
-}
-
-impl From<LeaseError> for StartError {
-    fn from(problem: LeaseError) -> Self {
-        match problem {
-            LeaseError::InUse { by } => Self::ConversationInUse { by },
-            LeaseError::Lost | LeaseError::Store(_) => Self::because(problem),
-        }
-    }
 }

@@ -9,5 +9,5 @@ pub const WORKFLOW_STEP: &str = "workflow_step";
 /// The finish check that keeps a run from ending in the middle. Every run that works on a workflow has it.
 pub const WORKFLOW_FINISHED: &str = "workflow_finished";
 
-pub use open_workflow::{DoneStep, OpenWorkflow, StepEnd};
+pub use open_workflow::{DoneStep, OpenWorkflow, PointId, StepEnd};
 pub use workflow::{Proof, Workflow, WorkflowChoice, WorkflowStep};

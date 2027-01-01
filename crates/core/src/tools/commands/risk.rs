@@ -1,7 +1,8 @@
 //! Rates commands for the user's decision.
 
 use super::known_programs::{
-    BUILDS, FIND_ACTS, GIT_HARMS, GIT_LOOKS, GIT_LOOKS_WITH, GIT_REMOVES, HARMS, LOOKS, TESTS,
+    BUILDS, CORRECTS, FIND_ACTS, GIT_HARMS, GIT_LOOKS, GIT_LOOKS_WITH, GIT_REMOVES, HARMS, LOOKS,
+    TESTS,
 };
 use crate::protocol::{Command, Grant, Risk};
 
@@ -11,7 +12,7 @@ use crate::protocol::{Command, Grant, Risk};
 pub fn rate(command: &Command) -> Risk {
     if only_looks(command) || builds_or_tests(command) {
         Risk::Normal
-    } else if can_harm(command) {
+    } else if !corrects(command) && can_harm(command) {
         Risk::Destructive
     } else {
         Risk::Elevated
@@ -66,6 +67,11 @@ fn builds_or_tests(command: &Command) -> bool {
     let builds =
         |(name, told): &(&str, &[&str])| *name == program && told.contains(&told_to(command));
     TESTS.contains(&program.as_str()) || TESTS.contains(&python_module) || BUILDS.iter().any(builds)
+}
+
+fn corrects(command: &Command) -> bool {
+    let (program, told) = (program_name(command), told_to(command));
+    CORRECTS.contains(&(program.as_str(), told))
 }
 
 fn can_harm(command: &Command) -> bool {

@@ -10,10 +10,10 @@ use crate::{
     context::{conversation::ChatKind, Chat, OpenChat},
     gate::Available,
     mcp::Offered,
-    models::{Retrying, Shielded},
+    models::{Patience, Retrying, Shielded},
     protocol::{
-        ConversationContext, Entry, Model, ModelRef, RunPass, SecretPolicy, Skill, Tool,
-        UserMessage,
+        ConversationContext, Entry, Model, ModelRef, OpenWorkflow, RunPass, SecretPolicy, Skill,
+        Tool, UserMessage,
     },
     run::Parts,
     tools::Toolbox,
@@ -39,7 +39,8 @@ pub(super) async fn open_run(
     let chosen_model = pick_model(pass, &request, &chat, core).await?;
     let servers = offered_by_servers(pass, core).await?;
     let tools = toolbox(pass, tools, &skills, servers.offered)?;
-    let create = |model: &ModelRef| create_model(model, &available, pass.secrets, core);
+    let patience = patience(pass, &available);
+    let create = |model: &ModelRef| create_model(model, &available, pass.secrets, patience, core);
     let model = create(&chosen_model)?;
     let summariser = match &pass.small_model {
         Some(small) => create(small)?,
@@ -72,6 +73,18 @@ pub(super) async fn open_run(
             .collect(),
         clock: connections.clock.clone(),
     })
+}
+
+/// A plan is built for hours, mostly while nobody looks. Its helpers wait as long as it does: a review that gave up would let a
+/// milestone pass.
+fn patience(pass: &RunPass, available: &Available) -> Patience {
+    let parent = available.parent.as_ref().map(|parent| &parent.pass);
+    let plan = parent.unwrap_or(pass).workflow.as_ref();
+    if plan.is_some_and(OpenWorkflow::is_unfinished_plan) {
+        Patience::Long
+    } else {
+        Patience::Short
+    }
 }
 
 fn kind_of_chat(available: &Available) -> ChatKind {
@@ -112,6 +125,7 @@ pub(super) fn create_model(
     wanted: &ModelRef,
     available: &Available,
     secrets: SecretPolicy,
+    patience: Patience,
     core: &CoreParts,
 ) -> Result<Arc<dyn Model>, StartError> {
     let known = available.model(wanted);
@@ -120,6 +134,6 @@ pub(super) fn create_model(
     let integration = integration.map_err(StartError::because)?;
     let model = integration.model(known.found.info().clone(), wanted.credential.clone());
     let model = model.map_err(StartError::because)?;
-    let retrying = Retrying::new(model, core.clock.clone());
+    let retrying = Retrying::new(model, core.clock.clone(), patience);
     Ok(Arc::new(Shielded::new(Arc::new(retrying), secrets)))
 }

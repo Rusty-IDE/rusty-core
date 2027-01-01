@@ -9,14 +9,17 @@ use tokio::sync::mpsc;
 
 use crate::{
     protocol::{
-        Access, CallDecision, CallId, Command, Fact, JobResult, Ruling, RunScope, Tool,
+        Access, CallDecision, CallId, Command, Fact, JobResult, Jobs, Ruling, RunScope, Tool,
         ToolArguments, ToolCallRequest, ToolName, ToolOutcome, ToolRule, ToolRunner,
     },
     test_support::{no_changes, project, run_scope},
     tools::{
         built_in::{
             built_in_tools::{check_tools, file_tools},
-            checking::{projects::find_projects, projects::Project, AfterChanges, RunChecks},
+            checking::{
+                projects::{find_projects, CheckKind, Project},
+                AfterChanges, RunChecks,
+            },
         },
         BackgroundJobs, CommandEnd, CommandError, CommandResult, Commands, DiskFiles, SmallModel,
         Toolbox, Workspace,
@@ -89,11 +92,12 @@ pub fn bench(files: &[(&str, &str)], endings: Vec<(&'static str, Ending)>) -> Be
         search_path: None,
     };
     let (sender, ended) = mpsc::channel(10);
-    let jobs = Arc::new(BackgroundJobs::new(scope.clone(), sender));
+    let jobs = BackgroundJobs::new(scope.clone(), sender, Default::default());
+    let jobs: Arc<dyn Jobs> = Arc::new(jobs);
     let checks = RunChecks::new(&workspace, &Arc::default()).expect("it has commands");
     let after = AfterChanges::new(workspace.files.clone(), Some(checks.clone()));
     let mut tools = file_tools(&workspace.files, &SmallModel::default(), after);
-    tools.extend(check_tools(&workspace.files, checks, &(jobs as _)));
+    tools.extend(check_tools(&workspace.files, checks, &jobs));
     let allowed: Vec<_> = tools
         .iter()
         .map(|tool| ToolRule {
@@ -182,8 +186,17 @@ pub async fn projects_in(disk: &DiskFiles) -> Vec<Project> {
     found.expect("the descriptions are correct")
 }
 
-/// The checks as `kind: command (folder)`.
+/// The checks that find something out, as `kind: command (folder)`.
 pub fn lines(project: &Project) -> Vec<String> {
+    lines_of(project, |kind| kind.finds_out())
+}
+
+/// The same for those that put something in order.
+pub fn orderly_lines(project: &Project) -> Vec<String> {
+    lines_of(project, |kind| !kind.finds_out())
+}
+
+fn lines_of(project: &Project, wanted: impl Fn(CheckKind) -> bool) -> Vec<String> {
     let line = |check: &crate::tools::built_in::checking::projects::Check| {
         format!(
             "{}: {} ({})",
@@ -192,5 +205,6 @@ pub fn lines(project: &Project) -> Vec<String> {
             check.folder.as_str()
         )
     };
-    project.checks.iter().map(line).collect()
+    let checks = project.checks.iter().filter(|check| wanted(check.kind));
+    checks.map(line).collect()
 }

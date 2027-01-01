@@ -14,7 +14,7 @@ use crate::{
     },
     run::FinishCheck,
     session::{ActiveRuns, RememberingApprover},
-    tools::{KeptOutputs, ToolSource, WorkspaceFolder},
+    tools::{KeptOutputs, LastingJobs, ToolSource, WorkspaceFolder},
 };
 
 /// Everything all runs share, from when the core is built until the app closes. Anything else belongs to one run.
@@ -44,6 +44,8 @@ pub(super) struct CoreParts {
     pub approver: Arc<RememberingApprover>,
     /// The full output of commands whose answer was shortened, so that a chat finds it in a later run too.
     pub outputs: Arc<KeptOutputs>,
+    /// Background jobs that go on after the run that started them.
+    pub lasting_jobs: LastingJobs,
     /// Opens conversations. Knows the limits it learned from providers.
     pub contexts: Arc<Contexts>,
     /// The models of each account, for a few minutes.

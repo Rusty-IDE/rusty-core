@@ -4,6 +4,10 @@ found_by = ["pom.xml"]
 compile = ["mvn", "-q", "test-compile"]
 test = ["mvn", "test"]
 build = ["mvn", "package"]
+format = [{ when = ["spotless-maven-plugin"], run = ["mvn", "spotless:check"] }]
+fix_format = [{ when = ["spotless-maven-plugin"], run = ["mvn", "spotless:apply"] }]
+# A build gets what is missing. `dependency:resolve` fails when modules need each other.
+install = ["mvn", "-q", "test-compile"]
 
 [[program]]
 name = "mvn"

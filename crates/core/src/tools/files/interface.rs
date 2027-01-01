@@ -17,7 +17,7 @@ use crate::protocol::{Fact, FileVersion, RunScope, WorkspacePath};
 /// A crash in the middle of several files can still leave some changed and others not. The disk offers no
 /// way to change several files at once.
 ///
-/// Implementations: `DiskFiles` and `VirtualFiles`, and `AskingFiles` in front of the first.
+/// Implementations: `DiskFiles` and `VirtualFiles`, `AskingFiles` in front of the first, and `WithLibraries` in front of all.
 #[async_trait]
 pub trait Files: Send + Sync {
     /// Reads a text file.
@@ -230,6 +230,9 @@ pub enum FileError {
     /// The search or file pattern is not valid.
     #[error("the pattern is not valid: {0}")]
     BadPattern(String),
+    /// Something about the source of a library. Says what to do.
+    #[error("{0}")]
+    Library(String),
     /// The run was cancelled.
     #[error("cancelled")]
     Cancelled,

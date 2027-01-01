@@ -26,6 +26,12 @@ pub struct Technology {
     build: Option<Choices>,
     /// Finds out whether the code is formatted.
     format: Option<Choices>,
+    /// Corrects what the lint program can.
+    fix_lint: Option<Choices>,
+    /// Formats the code.
+    fix_format: Option<Choices>,
+    /// Gets what the project depends on.
+    install: Option<Choices>,
     /// Where the project names its own commands. These win over the ones above.
     pub tasks: Option<Tasks>,
     /// Programs to use in place of others. The first that fits is taken.
@@ -159,6 +165,9 @@ impl Technology {
             CheckKind::Test => self.test.as_ref(),
             CheckKind::Build => self.build.as_ref(),
             CheckKind::Format => self.format.as_ref(),
+            CheckKind::FixLint => self.fix_lint.as_ref(),
+            CheckKind::FixFormat => self.fix_format.as_ref(),
+            CheckKind::Install => self.install.as_ref(),
         }
     }
 }

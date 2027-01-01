@@ -35,7 +35,9 @@ pub struct ReadFile {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReadArguments {
-    /// The file, relative to the workspace.
+    /// The file, relative to the workspace. Or one of a library the project uses: `library:serde/src/lib.rs`,
+    /// `library:@types/node/fs.d.ts`, `library:org.slf4j:slf4j-api/org/slf4j/Logger.java`, and with a version
+    /// `library:serde@1.0.2/src/lib.rs`.
     path: WorkspacePath,
     /// What you need from a long file: names, behavior, or details. Be precise. Not needed with a name or exact lines.
     request: Option<String>,

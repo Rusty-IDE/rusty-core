@@ -127,10 +127,7 @@ async fn shortening_never_loses_the_instructions_of_the_open_skill() {
 #[tokio::test]
 async fn shortening_never_cuts_the_step_of_a_workflow() {
     let step = format!("Step 2 of 2. {}", "Take care. ".repeat(300));
-    let ended = Fact::WorkflowStepEnded(DoneStep {
-        end: StepEnd::NotProven,
-        values: BTreeMap::new(),
-    });
+    let ended = Fact::WorkflowStepEnded(DoneStep::new(StepEnd::NotProven, BTreeMap::new()));
     let mut talk = Talk::new(6_000, fake_model::fails()).await;
     talk.add_all([user("first"), result("1", &step, vec![ended])])
         .await;

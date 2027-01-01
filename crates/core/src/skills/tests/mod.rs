@@ -11,20 +11,30 @@ use crate::{
     test_support::new_folder,
 };
 
-const BUILT_IN: [&str; 10] = [
+const BUILT_IN: [&str; 19] = [
     "build",
     "architecture",
     "design",
     "investigation",
     "fix",
     "refactor",
+    "performance",
+    "review",
     "infrastructure",
     "guidelines",
     "workflow-author",
-    "spec",
+    "spec-write",
+    "spec-design",
+    "spec-build",
+    "spec-archive",
+    "long-task",
+    "setup",
+    "upgrade",
+    "long-build",
 ];
 
-const REVIEW: &str = "---\nname: review\ndescription: Looks for mistakes.\n---\nRead the change.\n";
+const REVIEW: &str =
+    "---\nname: proofread\ndescription: Looks for mistakes.\n---\nRead the change.\n";
 
 mod ways;
 
@@ -57,19 +67,19 @@ fn a_project_without_skills_has_the_built_in_ones() {
 #[test]
 fn skills_of_the_project_come_after_them_in_order() {
     let old = r#"{ "id": "1", "name": "audit", "description": "Audits.", "systemPrompt": "Ask.", "enabledTools": [] }"#;
-    let found = found(&[("review/SKILL.md", REVIEW), ("an_old_one.json", old)]);
-    assert_eq!(names(&found)[10..], ["audit", "review"]);
-    let review = &found.skills[11];
-    assert_eq!(review.description, "Looks for mistakes.");
-    assert_eq!(review.text, "Read the change.");
-    assert_eq!(review.origin, Origin::Project);
-    assert_eq!(found.skills[10].text, "Ask.");
+    let found = found(&[("proofread/SKILL.md", REVIEW), ("an_old_one.json", old)]);
+    assert_eq!(names(&found)[19..], ["audit", "proofread"]);
+    let proofread = &found.skills[20];
+    assert_eq!(proofread.description, "Looks for mistakes.");
+    assert_eq!(proofread.text, "Read the change.");
+    assert_eq!(proofread.origin, Origin::Project);
+    assert_eq!(found.skills[19].text, "Ask.");
 }
 
 #[test]
 fn one_of_the_project_replaces_a_built_in_one_but_never_build() {
-    let mine = REVIEW.replace("name: review", "name: refactor");
-    let trap = REVIEW.replace("name: review", "name: build");
+    let mine = REVIEW.replace("name: proofread", "name: refactor");
+    let trap = REVIEW.replace("name: proofread", "name: build");
     let found = found(&[
         ("a/SKILL.md", &mine),
         ("b/SKILL.md", &trap),
@@ -88,15 +98,15 @@ fn one_of_the_project_replaces_a_built_in_one_but_never_build() {
 #[test]
 fn a_head_can_be_written_in_the_ways_other_programs_do() {
     let heads = [
-        "name: review\r\ndescription: \"Looks for: mistakes.\"\r\n",
-        "license: MIT\nname: 'review'\ndescription: >-\n  Looks for:\n  mistakes.\nallowed-tools: [x]\n",
-        "description: Looks for:\n  mistakes.\nname: review\n",
+        "name: proofread\r\ndescription: \"Looks for: mistakes.\"\r\n",
+        "license: MIT\nname: 'proofread'\ndescription: >-\n  Looks for:\n  mistakes.\nallowed-tools: [x]\n",
+        "description: Looks for:\n  mistakes.\nname: proofread\n",
     ];
     for head in heads {
         let found = found(&[("x/SKILL.md", &format!("---\n{head}---\nRead."))]);
-        assert_eq!(names(&found)[10..], ["review"], "{head} {found:?}");
+        assert_eq!(names(&found)[19..], ["proofread"], "{head} {found:?}");
         assert_eq!(
-            found.skills[10].description, "Looks for: mistakes.",
+            found.skills[19].description, "Looks for: mistakes.",
             "{head}"
         );
     }
@@ -115,7 +125,7 @@ fn a_broken_file_is_named_and_other_files_are_left_alone() {
         ("notes.txt", "mine"),
         ("empty/other.md", "mine"),
     ]);
-    assert_eq!(names(&found).len(), 10);
+    assert_eq!(names(&found).len(), BUILT_IN.len());
     let problems = problems(&found);
     let expected = [
         "a/SKILL.md: it does not begin with a head",
@@ -132,20 +142,37 @@ fn a_broken_file_is_named_and_other_files_are_left_alone() {
 
 #[test]
 fn only_a_built_in_skill_has_tools_of_its_own_and_keeps_them_with_another_text() {
-    let mine = REVIEW.replace("name: review", "name: investigation");
-    let greedy = REVIEW.replace("name: review", "name: review\ntools: case_file run_command");
+    let mine = REVIEW.replace("name: proofread", "name: investigation");
+    let greedy = REVIEW.replace(
+        "name: proofread",
+        "name: proofread\ntools: case_file run_command",
+    );
     let found = found(&[("a/SKILL.md", &mine), ("b/SKILL.md", &greedy)]);
     let skill = |name: &str| found.skills.iter().find(|skill| skill.name.0 == name);
     let investigation = skill("investigation").expect("it is there");
     assert_eq!(investigation.text, "Read the change.");
-    let tools = ["case_file", "debugger", "read_program_file"].map(|name| ToolName(name.into()));
-    assert_eq!(investigation.tools, tools);
+    let tools: Vec<_> = investigation
+        .tools
+        .iter()
+        .map(|tool| tool.0.as_str())
+        .collect();
+    assert_eq!(tools[..3], ["case_file", "debugger", "read_program_file"]);
     let author = skill("workflow-author").expect("it is there");
     assert_eq!(author.tools, [ToolName("check_workflow".into())]);
     let infrastructure = skill("infrastructure").expect("it is there");
     let tools = ["infra_map", "read_plan"].map(|name| ToolName(name.into()));
     assert_eq!(infrastructure.tools, tools);
-    for other in ["review", "build", "refactor"] {
+    let of_specs = [
+        ("spec-write", "check_spec"),
+        ("spec-design", "check_tasks"),
+        ("spec-build", "finish_task"),
+        ("spec-archive", "archive_change"),
+    ];
+    for (name, tool) in of_specs {
+        let tools = &skill(name).expect("it is there").tools;
+        assert_eq!(*tools, [ToolName(tool.into())], "{name}");
+    }
+    for other in ["proofread", "build", "refactor"] {
         assert_eq!(skill(other).expect("it is there").tools, [], "{other}");
     }
 }
@@ -160,4 +187,16 @@ fn what_was_saved_without_tools_can_be_read() {
     let fact = json!({ "SkillOpened": { "skill": "refactor" } });
     let fact: Fact = serde_json::from_value(fact).expect("it can be read");
     assert!(matches!(fact, Fact::SkillOpened { tools, .. } if tools.is_empty()));
+}
+
+#[test]
+fn a_line_of_the_head_that_nobody_reads_is_told() {
+    let head = "---\nname: proofread\ndescription: Looks for mistakes.\n\nAlso in the tests\n# a note\nlist:\n- one\n---\nRead.\n";
+    let found = found(&[("proofread/SKILL.md", head)]);
+    let last = found.skills.last().expect("there are some");
+    assert_eq!(last.description, "Looks for mistakes.");
+    let [problem] = problems(&found)[..] else {
+        panic!("one line is wrong: {:?}", found.problems)
+    };
+    assert!(problem.ends_with(": Also in the tests"), "{problem}");
 }

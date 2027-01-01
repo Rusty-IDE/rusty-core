@@ -48,6 +48,13 @@ pub struct Proof {
 pub enum WorkflowChoice {
     /// Begin this one, at its first step.
     Start(WorkflowName),
+    /// Begin this one. The app wrote it, such as from the tasks of a specified change.
+    StartText {
+        /// What it is called. It has no file of that name.
+        name: WorkflowName,
+        /// The same as such a file would hold.
+        text: String,
+    },
     /// Give up the open one.
     Leave,
 }

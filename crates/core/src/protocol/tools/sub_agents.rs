@@ -21,6 +21,11 @@ pub const START_AGENT: &str = "start_agent";
 pub trait SubAgents: Send + Sync {
     /// Starts one and waits until it is done. It sees nothing of the conversation but this task.
     async fn run(&self, task: String, scope: &RunScope) -> Result<AgentAnswer, AgentNotStarted>;
+
+    /// The same for one that judges work. The user may have picked another model for that.
+    async fn review(&self, task: String, scope: &RunScope) -> Result<AgentAnswer, AgentNotStarted> {
+        self.run(task, scope).await
+    }
 }
 
 /// What a sub-agent gave back.

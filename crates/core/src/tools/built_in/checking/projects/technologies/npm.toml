@@ -3,6 +3,15 @@ name = "npm"
 found_by = ["package.json"]
 tasks = { list = "scripts", run = ["npm", "run", "{task}"] }
 compile = [{ when = ["tsconfig.json"], run = ["npx", "tsc", "--noEmit"] }]
+fix_lint = [
+  { when = ["@biomejs/biome"], run = ["npx", "biome", "lint", "--write"] },
+  { when = ['"eslint"'], run = ["npx", "eslint", ".", "--fix"] },
+]
+fix_format = [
+  { when = ["@biomejs/biome"], run = ["npx", "biome", "format", "--write"] },
+  { when = ['"prettier"'], run = ["npx", "prettier", "--write", "."] },
+]
+install = ["npm", "install"]
 
 [[program]]
 name = "npm"

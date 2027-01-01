@@ -4,7 +4,10 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use crate::protocol::{Model, ModelError, ModelInfo, ModelInput, Reply, RunScope, UsageMeter};
+use crate::protocol::{
+    Detail, EventStore, Model, ModelError, ModelInfo, ModelInput, Reply, RunEvent, RunScope,
+    UsageMeter,
+};
 
 /// Wraps the small model that tools ask. The loop reads the meter after the tools, so that their models count for the
 /// limits and the cost of the run like any other.
@@ -14,12 +17,24 @@ use crate::protocol::{Model, ModelError, ModelInfo, ModelInput, Reply, RunScope,
 pub struct Counted {
     model: Arc<dyn Model>,
     meter: Arc<UsageMeter>,
+    name: String,
+    events: Arc<dyn EventStore>,
 }
 
 impl Counted {
-    /// Adds the use of `model` to `meter`.
-    pub fn new(model: Arc<dyn Model>, meter: Arc<UsageMeter>) -> Self {
-        Self { model, meter }
+    /// Records tool requests by call and adds model usage to `meter`.
+    pub fn new(
+        model: Arc<dyn Model>,
+        meter: Arc<UsageMeter>,
+        name: String,
+        events: Arc<dyn EventStore>,
+    ) -> Self {
+        Self {
+            model,
+            meter,
+            name,
+            events,
+        }
     }
 }
 
@@ -30,6 +45,17 @@ impl Model for Counted {
     }
 
     async fn reply(&self, input: &ModelInput, scope: &RunScope) -> Result<Reply, ModelError> {
+        if let Some(call) = &scope.call {
+            let event = RunEvent::SmartToolAsked {
+                call: call.clone(),
+                model: self.name.clone(),
+            };
+            self.events.append(scope.run, &event).await.map_err(|_| {
+                ModelError::Temporary(Detail {
+                    text: "could not record the smart-tool request".into(),
+                })
+            })?;
+        }
         let reply = self.model.reply(input, scope).await?;
         self.meter.add(&reply.usage);
         Ok(reply)

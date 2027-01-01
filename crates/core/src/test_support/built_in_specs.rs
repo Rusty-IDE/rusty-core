@@ -53,7 +53,11 @@ pub async fn built_in_specs(commands: Option<Arc<dyn Commands>>) -> Vec<ToolSpec
             search_path: None,
         },
         outputs: Arc::default(),
-        jobs: Arc::new(BackgroundJobs::new(scope.clone(), ended)),
+        jobs: Arc::new(BackgroundJobs::new(
+            scope.clone(),
+            ended,
+            Default::default(),
+        )),
         user: Arc::new(Silent),
         sub_agents: Arc::new(NoAgents),
         small_model: SmallModel::default(),

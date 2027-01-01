@@ -50,11 +50,13 @@ impl Toolbox {
         self
     }
 
-    /// The skill that must be open for this tool, when it is not among the open ones.
-    fn missing_skill(&self, tool: &ToolName, open: &[ToolName]) -> Option<&SkillName> {
-        let mut of_skills = self.of_skills.iter();
-        let (_, skill) = of_skills.find(|(name, _)| name == tool)?;
-        (!open.contains(tool)).then_some(skill)
+    /// The skills of which one must be open for this tool. None when the model has it already, or when it belongs to no skill.
+    fn missing_skills(&self, tool: &ToolName, open: &[ToolName]) -> Vec<&SkillName> {
+        if open.contains(tool) {
+            return Vec::new();
+        }
+        let of_tool = self.of_skills.iter().filter(|(name, _)| name == tool);
+        of_tool.map(|(_, skill)| skill).collect()
     }
 
     /// The call, ready to run, or why it is refused.
@@ -66,8 +68,9 @@ impl Toolbox {
         if let Ruling::Refused(why) = ruling {
             return Err(not_allowed(&spec.name, why));
         }
-        if let Some(skill) = self.missing_skill(&spec.name, open) {
-            return Err(skill_not_open(&spec.name, skill));
+        let missing = self.missing_skills(&spec.name, open);
+        if !missing.is_empty() {
+            return Err(skill_not_open(&spec.name, &missing));
         }
         let arguments = readable(spec, &request.arguments)?;
         tool.check(arguments)
@@ -96,7 +99,7 @@ impl ToolRunner for Toolbox {
             .iter()
             .filter(|(_, ruling)| matches!(ruling, Ruling::Allowed { .. }));
         let specs = allowed.map(|(tool, _)| tool.spec());
-        let offered = specs.filter(|spec| self.missing_skill(&spec.name, open).is_none());
+        let offered = specs.filter(|spec| self.missing_skills(&spec.name, open).is_empty());
         offered.cloned().collect()
     }
 

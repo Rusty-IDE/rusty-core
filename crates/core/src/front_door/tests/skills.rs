@@ -80,19 +80,19 @@ async fn the_model_opens_a_skill_which_stays_open_for_the_next_message() {
 #[tokio::test]
 async fn a_skill_the_user_chooses_is_in_the_instructions_until_they_choose_another() {
     let bench = bench(vec![Turn::Say("ok"), Turn::Say("ok")]);
-    add_skill(&bench, "review");
-    let choice = request("look").skill(SkillName("review".into()));
+    add_skill(&bench, "proofread");
+    let choice = request("look").skill(SkillName("proofread".into()));
     bench.run(choice).await;
     let events = bench.run(request("and now?")).await;
-    assert_eq!(skills(&events), ("review", "review"));
+    assert_eq!(skills(&events), ("proofread", "proofread"));
     for input in inputs(&bench) {
         let last = input.instructions.last().expect("there are some");
-        assert_eq!(last.text, "The skill \"review\":\nHow to review.");
+        assert_eq!(last.text, "The skill \"proofread\":\nHow to proofread.");
     }
     let offered = inputs(&bench)[0].tools.clone();
     let tool = offered.iter().find(|tool| tool.name.0 == "switch_skill");
     let about = &tool.expect("it is offered").description;
-    assert!(about.contains("chose \"review\"") && about.contains("- review: For review."));
+    assert!(about.contains("chose \"proofread\"") && about.contains("- proofread: For proofread."));
 }
 
 #[tokio::test]
@@ -130,12 +130,12 @@ async fn a_wrong_switch_is_refused_and_changes_nothing() {
 #[tokio::test]
 async fn a_deleted_skill_is_closed_or_has_to_be_replaced() {
     let bench = bench(vec![
-        switch("review"),
+        switch("proofread"),
         Turn::Say("ok"),
         Turn::Say("ok"),
         Turn::Say("ok"),
     ]);
-    add_skill(&bench, "review");
+    add_skill(&bench, "proofread");
     bench.run(request("go")).await;
     let folder = bench.folder.path().join(".rusty/skills");
     std::fs::remove_dir_all(&folder).expect("it is there");
@@ -156,6 +156,21 @@ async fn a_deleted_skill_is_closed_or_has_to_be_replaced() {
         why.reasons[0].0,
         "The skill \"audit\" does not exist. Choose another one."
     );
+}
+
+#[tokio::test]
+async fn a_chat_with_the_old_skill_for_specs_goes_on_with_the_one_that_builds() {
+    let bench = bench(vec![Turn::Say("ok"), Turn::Say("ok")]);
+    add_skill(&bench, "spec");
+    bench
+        .run(request("go").skill(SkillName("spec".into())))
+        .await;
+    let folder = bench.folder.path().join(".rusty/skills");
+    std::fs::remove_dir_all(folder).expect("it is there");
+    let next = bench.run(request("go on")).await;
+    assert_eq!(skills(&next), ("spec-build", "spec-build"));
+    let tools = &inputs(&bench)[1].tools;
+    assert!(tools.iter().any(|tool| tool.name.0 == "finish_task"));
 }
 
 /// Whether the model had the case file, for each input.
@@ -255,4 +270,19 @@ async fn the_model_reads_the_order_first_and_then_what_comes_next() {
     // One that no way names leads back to the user's.
     let told = format!("{:?}", inputs[2].history.last());
     assert!(told.contains("go back to \\\"build\\\""), "{told}");
+}
+
+#[tokio::test]
+async fn a_tool_of_two_skills_comes_with_either_and_names_both() {
+    let check = || Turn::Call("check_workflow", json!({ "name": "plans/none" }));
+    let turns = vec![check(), switch("long-build"), check(), Turn::Say("ok")];
+    let bench = bench(turns);
+    bench.run(request("plan it")).await;
+    let history = format!("{:?}", inputs(&bench)[3].history);
+    for part in [
+        "workflow-author\\\" or \\\"long-build",
+        ".rusty/plans/none.md: the file does not exist",
+    ] {
+        assert!(history.contains(part), "{part}: {history}");
+    }
 }

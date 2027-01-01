@@ -112,7 +112,7 @@ async fn an_open_workflow_is_told_with_its_step_and_a_finished_one_is_not() {
         result(
             "1",
             "",
-            vec![Fact::WorkflowStepEnded(DoneStep { end, values })],
+            vec![Fact::WorkflowStepEnded(DoneStep::new(end, values))],
         )
     };
     let mut entries = vec![Entry::WorkflowStarted(workflow), ended()];

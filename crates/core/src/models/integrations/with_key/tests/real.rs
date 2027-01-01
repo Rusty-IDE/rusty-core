@@ -1,9 +1,12 @@
-//! Asks the real OpenRouter. Run it by hand when something changed or stopped working. It costs less than a few cents.
+//! Asks the real providers. Run it by hand when something changed or stopped working. Each costs less than a few cents.
 //! `cargo test -p rusty-core --lib real_openrouter -- --ignored --nocapture`, with the key in `OPENROUTER_API_KEY`.
+//! The same with `real_deepseek` and `DEEPSEEK_API_KEY`, and with `real_qwen` and `DASHSCOPE_API_KEY`.
+//!
+//! There is none for the subscriptions of Alibaba, because their rules forbid scripts.
 
 use std::{env, sync::Arc};
 
-use super::{mine, KeyProvider};
+use super::{mine, KeyProvider, QwenRegion};
 use crate::{
     models::{
         formats::tests::{input, user},
@@ -66,13 +69,37 @@ async fn real_openrouter_works_with_every_kind_of_thinking() {
     let key = env::var("OPENROUTER_API_KEY").expect("a key in OPENROUTER_API_KEY");
     let http = Arc::new(Http::new().expect("encryption works"));
     let provider = KeyProvider::openrouter(http, Arc::new(FakeCredentials::holding(&key)));
+    all_call_a_tool(&provider, &MODELS).await;
+}
+
+#[tokio::test]
+#[ignore = "needs a key, and costs a little"]
+async fn real_deepseek_works() {
+    let key = env::var("DEEPSEEK_API_KEY").expect("a key in DEEPSEEK_API_KEY");
+    let http = Arc::new(Http::new().expect("encryption works"));
+    let provider = KeyProvider::deepseek(http, Arc::new(FakeCredentials::holding(&key)));
+    all_call_a_tool(&provider, &["deepseek-flash", "deepseek-v4-pro"]).await;
+}
+
+/// With a key of Singapore that is paid by use.
+#[tokio::test]
+#[ignore = "needs a key, and costs a little"]
+async fn real_qwen_works() {
+    let key = env::var("DASHSCOPE_API_KEY").expect("a key in DASHSCOPE_API_KEY");
+    let http = Arc::new(Http::new().expect("encryption works"));
+    let keys = Arc::new(FakeCredentials::holding(&key));
+    let provider = KeyProvider::qwen(QwenRegion::Singapore, http, keys);
+    all_call_a_tool(&provider, &["qwen3.8-flash", "qwen3.7-plus"]).await;
+}
+
+async fn all_call_a_tool(provider: &KeyProvider, models: &[&str]) {
     let listed = provider.list_models(&mine()).await.expect("a list").models;
     println!("{} models", listed.len());
     let mut failed = vec![];
-    for name in MODELS {
+    for name in models.iter().copied() {
         let info = listed.iter().find(|model| model.name.0 == name).cloned();
         let info = info.unwrap_or_else(|| provider.unlisted(&ModelName(name.into())));
-        if let Err(why) = call_a_tool(&provider, info).await {
+        if let Err(why) = call_a_tool(provider, info).await {
             failed.push((name, why));
         }
     }

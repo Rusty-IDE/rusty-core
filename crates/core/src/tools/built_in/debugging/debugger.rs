@@ -12,11 +12,9 @@ use super::{
     session::{Answer, Session, State},
 };
 use crate::{
-    protocol::{
-        Access, Command, Jobs, RunScope, Timeout, ToolName, ToolOutcome, ToolProblem, WorkspacePath,
-    },
+    protocol::{Access, Jobs, RunScope, Timeout, ToolName, ToolOutcome, ToolProblem},
     tools::{
-        built_in::running::{did_not_run, shown_text, KeptOutputs},
+        built_in::running::{did_not_run, shown_text, KeptOutputs, Program},
         debugger_of, Commands, ToolAbout, TypedTool,
     },
 };
@@ -39,7 +37,7 @@ pub struct DebuggerTool {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DebuggerArguments {
-    /// Open this debugger. Only one can be open.
+    /// Open this debugger, such as `jdb`, `node` with `inspect`, or `python3` with `-m pdb`. Only one can be open.
     open: Option<Program>,
     /// Lines to type, one after another. Each waits for the answer to the one before. Leave out everything to only wait for
     /// more output.
@@ -51,20 +49,6 @@ pub struct DebuggerArguments {
     /// Close the debugger. A program it started ends with it.
     #[serde(default)]
     close: bool,
-}
-
-/// How to start the debugger.
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Program {
-    /// The program alone, such as `jdb`, `node` or `python3`.
-    program: String,
-    /// Its arguments, one by one.
-    #[serde(default)]
-    arguments: Vec<String>,
-    /// The folder to run it in, relative to the workspace. Leave it out for the workspace itself.
-    #[serde(default)]
-    folder: WorkspacePath,
 }
 
 impl DebuggerTool {
@@ -114,7 +98,7 @@ impl DebuggerTool {
         let mut lines = arguments.say.iter();
         while state == State::Ready {
             let Some(line) = lines.next() else { break };
-            let earlier = session.say(line).await.map_err(did_not_run)?;
+            let earlier = session.say(line, scope).await.map_err(did_not_run)?;
             *text += &self.shown(session, &earlier, scope);
             *text += &format!("<< {line}\n");
             state = self.listen(session, wait, text, scope).await;
@@ -134,12 +118,7 @@ impl DebuggerTool {
         text: &mut String,
         scope: &RunScope,
     ) -> Result<Session, ToolOutcome> {
-        let command = Command {
-            program: program.program,
-            arguments: program.arguments,
-            folder: program.folder,
-            limits: None,
-        };
+        let command = program.command(None);
         if let Some(debugger) = debugger_of(&command) {
             *text += &format!("[{}]\n", commands_of(debugger));
         }

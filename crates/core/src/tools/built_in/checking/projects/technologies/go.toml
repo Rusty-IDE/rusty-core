@@ -5,6 +5,9 @@ compile = ["go", "vet", "./..."]
 lint = [{ when = [".golangci.yml", ".golangci.yaml", ".golangci.toml"], run = ["golangci-lint", "run"] }, { run = ["go", "vet", "./..."] }]
 test = ["go", "test", "./..."]
 build = ["go", "build", "./..."]
+fix_lint = [{ when = [".golangci.yml", ".golangci.yaml", ".golangci.toml"], run = ["golangci-lint", "run", "--fix"] }]
+fix_format = ["gofmt", "-l", "-w", "."]
+install = ["go", "mod", "download"]
 
 # Go tests a folder at a time.
 [[one_test]]

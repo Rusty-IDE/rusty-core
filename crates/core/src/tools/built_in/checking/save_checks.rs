@@ -47,6 +47,15 @@ pub struct SavedChecks {
     /// Finds out whether the code is formatted, without changing it.
     #[serde(skip_serializing_if = "Option::is_none")]
     format: Option<Vec<String>>,
+    /// Corrects what the lint program can correct by itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fix_lint: Option<Vec<String>>,
+    /// Formats the code.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fix_format: Option<Vec<String>>,
+    /// Gets what the project depends on, in the versions of its lock file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    install: Option<Vec<String>>,
     /// How to run only some tests, one entry for each test program. `{file}` stands for the test file, `{stem}` for its
     /// name without folder and ending, `{name}` for the name of the test, and `{pattern}` for that name in a regular
     /// expression.
@@ -155,6 +164,9 @@ fn check(checks: &SavedChecks) -> Result<(), String> {
         &checks.test,
         &checks.build,
         &checks.format,
+        &checks.fix_lint,
+        &checks.fix_format,
+        &checks.install,
     ];
     let mut commands = commands.into_iter().flatten().peekable();
     if commands.peek().is_none() {

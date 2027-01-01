@@ -199,6 +199,7 @@ async fn what_a_program_that_stays_open_changes_is_undone() {
     let (typed, was_typed) = oneshot::channel();
     let line = Line {
         text: "echo b > a.rs".into(),
+        scope: run_scope(),
         typed,
     };
     lines.send(line).await.expect("there is room");

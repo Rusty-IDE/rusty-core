@@ -10,7 +10,7 @@ use crate::{
         Access, Action, Approval, ApprovalRequest, Approver, CallId, Command, Reason, Risk,
         RunScope,
     },
-    test_support::{command, new_folder, run_scope, Answers},
+    test_support::{command, new_folder, path, run_scope, Answers},
     tools::{
         AskingCommands, CommandEnd, CommandError, CommandResult, Commands, Line, LocalCommands,
         Talk,
@@ -120,6 +120,7 @@ async fn a_refused_line_is_not_typed_and_the_program_goes_on() {
     let (typed, answer) = oneshot::channel();
     let line = Line {
         text: "touch typed".into(),
+        scope: run_scope(),
         typed,
     };
     lines.send(line).await.expect("there is room");
@@ -128,4 +129,47 @@ async fn a_refused_line_is_not_typed_and_the_program_goes_on() {
     assert_eq!(result.expect("it ran").end, CommandEnd::Exited(0));
     assert_eq!(answer.await, Ok(Err(CommandError::Refused(None))));
     assert!(!folder.path().join("typed").exists());
+}
+
+#[tokio::test]
+async fn one_yes_is_enough_for_the_same_command_of_one_call() {
+    let answers = Arc::new(Answers::new(Approval::Once));
+    let commands = AskingCommands::new(Arc::new(Ran), answers.clone());
+    let call = |id: &str| run_scope().for_call(CallId(id.into()), Vec::new());
+    for (scope, argument, asked) in [
+        (call("1"), "a", 1),
+        (call("1"), "a", 1),
+        (call("1"), "b", 2),
+        (call("2"), "a", 3),
+        // A finish check belongs to no call.
+        (run_scope(), "a", 4),
+        (run_scope(), "a", 5),
+    ] {
+        let command = command("test", &[argument]);
+        commands.run(command, &scope).await.expect("it is allowed");
+        assert_eq!(answers.asked().len(), asked);
+    }
+}
+
+#[tokio::test]
+async fn only_git_may_move_a_copy_without_a_question() {
+    let answers = Arc::new(Answers::new(Approval::Once));
+    let commands = AskingCommands::new(Arc::new(Ran), answers.clone());
+    let copy = ".rusty/chats/copies/1";
+    for (program, arguments, folder, asked) in [
+        ("git", &["bisect", "good"][..], copy, 0),
+        ("git", &["worktree", "remove", "--force", "."], copy, 0),
+        ("git", &["bisect", "good"], ".", 1),
+        ("git", &["bisect", "good"], ".rusty/chats/copies", 2),
+        ("git", &["bisect", "run", "rm", "-r", "/"], copy, 3),
+        ("./git", &["bisect", "good"], copy, 4),
+    ] {
+        let mut command = command(program, arguments);
+        command.folder = path(folder);
+        commands
+            .run(command, &run_scope())
+            .await
+            .expect("it is allowed");
+        assert_eq!(answers.asked().len(), asked, "{program} {arguments:?}");
+    }
 }

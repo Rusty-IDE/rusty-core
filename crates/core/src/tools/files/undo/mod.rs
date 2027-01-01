@@ -7,6 +7,7 @@
 //! originals/   every file as it was before the attempt changed it first
 //! copy/        the workspace as it was when it was last looked at
 //! log          what was changed, one line each
+//! points/      the changed files as they were at the end of a milestone, see `points.rs`
 //! ```
 //!
 //! `log.rs` reads and writes the log, `kept_files.rs` the folders. `stock.rs` finds what commands changed, and
@@ -33,6 +34,7 @@
 mod attempt;
 mod kept_files;
 mod log;
+mod points;
 mod put_back;
 mod recording_commands;
 mod recording_files;

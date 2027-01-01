@@ -17,7 +17,7 @@ use crate::{
     analysis::CodeNotWorse,
     context::conversation::StoredConversation,
     gate::{usable_small_model, Available, AvailableModel, ParentRun},
-    models::Counted,
+    models::{Counted, Patience},
     protocol::{
         Approver, AskUser, AutoChoice, CheckName, CredentialError, Entry, Model, ModelChoice,
         ModelRef, Reason, RunScope, Skill, SkillName, SubAgents, Tool,
@@ -225,7 +225,7 @@ fn workspace(
     Ok((None, workspace.map_err(StartError::because)?))
 }
 
-/// The small model for the tools. What it uses is counted.
+/// The small model for the tools. What it uses is counted. They work without it, too, so nobody waits long for it.
 fn small_model(
     recipe: &Recipe,
     available: &Available,
@@ -235,9 +235,10 @@ fn small_model(
     let Some(model) = usable_small_model(recipe, available) else {
         return Ok(SmallModel::default());
     };
-    let model = create_model(&model, available, recipe.secrets, core)?;
+    let name = format!("{}/{}", model.integration.0, model.model.0);
+    let model = create_model(&model, available, recipe.secrets, Patience::Short, core)?;
     let meter = connections.used_by_tools.clone();
-    let model: Arc<dyn Model> = Arc::new(Counted::new(model, meter));
+    let model: Arc<dyn Model> = Arc::new(Counted::new(model, meter, name, core.events.clone()));
     let SmartTools {
         reading,
         searching,

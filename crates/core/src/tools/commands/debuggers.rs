@@ -18,6 +18,12 @@ pub enum Debugger {
     Gdb,
     /// Native code, mostly on a Mac.
     Lldb,
+    /// .NET.
+    Netcoredbg,
+    /// PHP.
+    Phpdbg,
+    /// Ruby.
+    Rdbg,
 }
 
 /// Which debugger this command starts. `None` for any other program.
@@ -32,6 +38,9 @@ pub fn debugger_of(command: &Command) -> Option<Debugger> {
         "dlv" => Some(Debugger::Delve),
         "gdb" | "rust-gdb" => Some(Debugger::Gdb),
         "lldb" | "rust-lldb" => Some(Debugger::Lldb),
+        "netcoredbg" => Some(Debugger::Netcoredbg),
+        "phpdbg" => Some(Debugger::Phpdbg),
+        "rdbg" => Some(Debugger::Rdbg),
         _ => None,
     }
 }

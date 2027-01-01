@@ -1,13 +1,19 @@
 //! Runs a command and writes what the model reads about it.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 
 use super::{shown_output::shown_output, KeptOutputs};
 use crate::{
-    protocol::{Command, Fact, JobWork, RunScope, ToolOutcome, ToolProblem},
-    tools::{CommandEnd, CommandError, CommandResult, Commands},
+    protocol::{Command, CommandLimits, Fact, JobWork, RunScope, ToolOutcome, ToolProblem},
+    tools::{CommandEnd, CommandError, CommandResult, Commands, Talk},
+};
+
+/// How long a proof may take. It can be a whole build with its tests.
+pub(in super::super) const PROOF_LIMITS: CommandLimits = CommandLimits {
+    total: Duration::from_secs(30 * 60),
+    quiet: Some(Duration::from_secs(10 * 60)),
 };
 
 /// A command, and what is needed to run it and to answer. The answer is the same now and in the background.
@@ -27,7 +33,57 @@ impl JobWork for AnsweredCommand {
 impl AnsweredCommand {
     /// Runs the command until it ends.
     pub async fn answer(&self, scope: &RunScope) -> ToolOutcome {
-        match self.commands.run(self.command.clone(), scope).await {
+        let result = self.commands.run(self.command.clone(), scope).await;
+        self.outcome(result, scope)
+    }
+
+    /// Runs a command that proves something. The fact when it passed. Otherwise `explained` gets its name and how it ended, and says
+    /// what the model reads.
+    pub async fn must_pass(
+        &self,
+        explained: impl Fn(&str, &str) -> String,
+        scope: &RunScope,
+    ) -> Result<Fact, ToolOutcome> {
+        let name = self.name();
+        let outcome = self.answer(scope).await;
+        let passed = Fact::CommandRan {
+            command: name.clone(),
+            exit: Some(0),
+        };
+        if outcome.facts().contains(&passed) {
+            return Ok(passed);
+        }
+        Err(match outcome {
+            ToolOutcome::Done { text, facts } => ToolOutcome::Failed {
+                problem: ToolProblem::WorkFailed,
+                text: explained(&name, &text),
+                facts,
+            },
+            ToolOutcome::Failed {
+                problem,
+                text,
+                facts,
+            } => ToolOutcome::Failed {
+                problem,
+                text: explained(&name, &text),
+                facts,
+            },
+            stopped @ ToolOutcome::Stopped { .. } => stopped,
+        })
+    }
+
+    /// The same for a command that gets lines while it runs.
+    pub async fn talk(&self, talk: Talk, scope: &RunScope) -> ToolOutcome {
+        let result = self.commands.talk(self.command.clone(), talk, scope).await;
+        self.outcome(result, scope)
+    }
+
+    fn outcome(
+        &self,
+        result: Result<CommandResult, CommandError>,
+        scope: &RunScope,
+    ) -> ToolOutcome {
+        match result {
             Ok(result) => self.ended(&result, scope),
             Err(error) => did_not_run(error),
         }

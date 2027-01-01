@@ -10,9 +10,19 @@ pub struct ToolName(pub String);
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct SkillName(pub String);
 
-/// A workflow, by the name of its file.
+/// A workflow, by the name of its file. That of a plan begins with [`WorkflowName::PLANS`], so the two are never mixed up.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct WorkflowName(pub String);
+
+impl WorkflowName {
+    /// What the name of a plan begins with.
+    pub const PLANS: &str = "plans/";
+
+    /// Whether it is the plan of work that is done once, and not work that is repeated.
+    pub fn is_plan(&self) -> bool {
+        self.0.starts_with(Self::PLANS)
+    }
+}
 
 /// A model, as its integration names it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

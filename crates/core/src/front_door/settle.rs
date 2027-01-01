@@ -9,10 +9,10 @@
 
 use super::{connections::Connections, parts::CoreParts};
 use crate::{
-    context::conversation::undone,
+    context::conversation::{after_point, undone},
     protocol::{
-        ConversationId, Entry, EntryNumber, Note, Reason, RunEvent, RunId, RunOutcome, SavedEntry,
-        Sequence, StoreError, WorkspacePath,
+        ConversationId, Entry, EntryNumber, Note, PointId, Reason, RunEvent, RunId, RunOutcome,
+        SavedEntry, Sequence, StoreError, WorkspacePath,
     },
     session::{close_broken_runs, KeptLease, LeaseError},
     tools::{Changes, ChatChanges, ChoiceError, Decisions, FileError},
@@ -41,20 +41,43 @@ pub(super) async fn keep_changes(
     done
 }
 
-/// Puts the files back, and hides the work from the model. Refused while any run works in the project, because it could
+/// Puts the files back, and hides the work from the model. Refused while any run or job works in the project, because it could
 /// take the files for changes of its own.
 pub(super) async fn undo_changes(
     chat: ConversationId,
     decisions: &Decisions,
     core: &CoreParts,
 ) -> Result<(), SettleError> {
-    if let Some(by) = core.active.any() {
-        return Err(SettleError::InUse { by });
-    }
+    nothing_works(core)?;
     let held = HeldChat::take(chat, core).await?;
     let done = held.undo(decisions).await;
     held.lease.release().await;
     done
+}
+
+/// Puts the files back as they were at the end of a milestone, and hides the work since then from the model. What was done
+/// before stays open, and the next message goes on with the milestone after it. Refused like [`undo_changes`].
+pub(super) async fn go_back(
+    chat: ConversationId,
+    point: PointId,
+    decisions: &Decisions,
+    core: &CoreParts,
+) -> Result<(), SettleError> {
+    nothing_works(core)?;
+    let held = HeldChat::take(chat, core).await?;
+    let done = held.go_back(point, decisions).await;
+    held.lease.release().await;
+    done
+}
+
+fn nothing_works(core: &CoreParts) -> Result<(), SettleError> {
+    if let Some(by) = core.active.any() {
+        return Err(SettleError::InUse { by });
+    }
+    if core.lasting_jobs.any_works() {
+        return Err(SettleError::JobWorks);
+    }
+    Ok(())
 }
 
 /// A chat that no run can use now.
@@ -71,7 +94,7 @@ impl<'a> HeldChat<'a> {
     async fn take(chat: ConversationId, core: &'a CoreParts) -> Result<Self, SettleError> {
         let leases = &core.stores.leases;
         close_broken_runs(leases.as_ref(), core.events.as_ref()).await?;
-        let scope = Connections::new(chat, core.clock.clone()).scope;
+        let scope = Connections::new(chat, core.clock.clone(), core.lasting_jobs.clone()).scope;
         Ok(Self {
             chat,
             run: scope.run,
@@ -109,6 +132,16 @@ impl<'a> HeldChat<'a> {
             self.record(&entries, note).await?;
         }
         Ok(self.changes.forget()?)
+    }
+
+    async fn go_back(&self, point: PointId, decisions: &Decisions) -> Result<(), SettleError> {
+        let entries = self.entries().await?;
+        let first = after_point(&entries, point).ok_or(SettleError::NothingOpen)?;
+        let settled = self.changes.go_back(point, decisions).await?;
+        let settled = settled.ok_or(SettleError::NothingOpen)?;
+        let why = Reason::new("the user went back to the end of an earlier milestone");
+        let note = undone(&entries, first, why, settled.left);
+        Ok(self.record(&entries, note).await?)
     }
 
     async fn entries(&self) -> Result<Vec<SavedEntry>, StoreError> {
@@ -168,6 +201,9 @@ pub enum SettleError {
         /// That run.
         by: RunId,
     },
+    /// A job in the background goes on after its run, and may change files. Wait for its end, or stop it.
+    #[error("a job still works in the background")]
+    JobWorks,
     /// Everything is kept or undone already.
     #[error("nothing is open in this chat")]
     NothingOpen,

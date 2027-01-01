@@ -5,6 +5,8 @@ lint = [{ when = ["credo", ":credo"], run = ["mix", "credo"] }]
 test = ["mix", "test"]
 build = ["mix", "compile"]
 format = ["mix", "format", "--check-formatted"]
+fix_format = ["mix", "format"]
+install = ["mix", "deps.get"]
 
 # Mix cannot choose a test by its name.
 [[one_test]]

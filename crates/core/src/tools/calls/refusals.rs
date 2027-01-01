@@ -26,10 +26,15 @@ pub(super) fn not_allowed(tool: &ToolName, why: &Reason) -> Refusal {
 }
 
 /// The tool belongs to a skill that is not open.
-pub(super) fn skill_not_open(tool: &ToolName, skill: &SkillName) -> Refusal {
+pub(super) fn skill_not_open(tool: &ToolName, skills: &[&SkillName]) -> Refusal {
+    let skills: Vec<_> = skills
+        .iter()
+        .map(|skill| format!("\"{}\"", skill.0))
+        .collect();
     let reason = format!(
-        "The tool \"{}\" belongs to the skill \"{}\", which is not open.",
-        tool.0, skill.0
+        "The tool \"{}\" belongs to the skill {}, which is not open.",
+        tool.0,
+        skills.join(" or ")
     );
     Refusal {
         text: format!("{reason} Open it with switch_skill first, and then call the tool."),

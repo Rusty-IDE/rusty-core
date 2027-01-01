@@ -11,7 +11,7 @@ use std::{
 use ignore::WalkBuilder;
 
 use crate::{
-    protocol::{FileVersion, WorkspacePath},
+    protocol::{FileVersion, PointId, WorkspacePath},
     tools::files::{disk_files::content, interface::version_of},
 };
 
@@ -41,6 +41,11 @@ impl KeptFiles {
     /// The file as it was when the workspace was last looked at.
     pub fn copy(&self, path: &WorkspacePath) -> PathBuf {
         self.0.join("copy").join(path.as_str())
+    }
+
+    /// What is kept for a point.
+    pub fn point(&self, point: PointId) -> PathBuf {
+        self.0.join("points").join(point.0.to_string())
     }
 
     /// Every file in the copy.

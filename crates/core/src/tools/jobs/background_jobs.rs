@@ -3,130 +3,119 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
-use tokio::sync::{mpsc, watch};
-use tokio_util::sync::CancellationToken;
+use tokio::sync::mpsc;
 
-use super::last_words::LastWords;
-use crate::{
-    protocol::{
-        Job, JobId, JobInfo, JobResult, JobStatus, Jobs, LiveSender, RunScope, Timeout,
-        ToolOutcome, UnknownJob,
-    },
-    tools::calls::run_in_time,
+use super::{started_job::StartedJob, LastingJobs};
+use crate::protocol::{
+    Job, JobId, JobInfo, JobInput, JobResult, JobStatus, Jobs, RunScope, UnknownJob,
 };
 
 /// The real [`Jobs`]. The front door makes one for each run.
 ///
-/// Each job is a task of its own that ends like a tool call: it can be cancelled, has 10 seconds to end then, and a
-/// crash fails only this job. Dropping this stops every job, so none outlives its run, whatever happens to the loop.
+/// Each job is a task of its own that ends like a tool call. Dropping this stops every job that belongs to the run, so none of
+/// them outlives it, whatever happens to the loop. Those that go on after it are kept by [`LastingJobs`].
 pub struct BackgroundJobs {
     run: RunScope,
     ended: mpsc::Sender<JobResult>,
-    jobs: Mutex<Vec<Started>>,
+    jobs: Mutex<Vec<OfRun>>,
+    lasting: LastingJobs,
 }
 
-/// A job that was started. It stays after it ended, so that its result can be read again.
-struct Started {
-    info: JobInfo,
-    cancel: CancellationToken,
-    printed: Arc<LastWords>,
-    /// `None` while it works.
-    outcome: watch::Receiver<Option<ToolOutcome>>,
+struct OfRun {
+    started: StartedJob,
     /// Whether the result is in the inbox.
     delivered: Arc<Mutex<bool>>,
 }
 
 impl BackgroundJobs {
     /// The jobs of `run`. The result of each goes to `ended` once, for the run's inbox.
-    pub fn new(run: RunScope, ended: mpsc::Sender<JobResult>) -> Self {
+    pub fn new(run: RunScope, ended: mpsc::Sender<JobResult>, lasting: LastingJobs) -> Self {
         Self {
             run,
             ended,
             jobs: Mutex::default(),
+            lasting,
         }
     }
 
-    fn jobs(&self) -> MutexGuard<'_, Vec<Started>> {
+    /// The run begins its work, and reads the results of the lasting jobs of its chat from now on.
+    pub(crate) fn begin(&self) {
+        let chat = self.run.conversation;
+        self.lasting.told_to(chat, self.ended.clone());
+    }
+
+    fn jobs(&self) -> MutexGuard<'_, Vec<OfRun>> {
         self.jobs.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Reads one job, without keeping the others waiting.
-    fn look_at<T>(&self, job: JobId, look: impl Fn(&Started) -> T) -> Result<T, UnknownJob> {
+    /// One of the run, or a lasting one of its chat.
+    fn find(&self, number: JobId) -> Result<StartedJob, UnknownJob> {
+        let is_it = |job: &StartedJob| job.info.job == number;
         let jobs = self.jobs();
-        let started = jobs.iter().find(|started| started.info.job == job);
-        started.map(look).ok_or(UnknownJob(job))
+        let of_run = jobs.iter().map(|job| &job.started).find(|job| is_it(job));
+        if let Some(job) = of_run {
+            return Ok(job.clone());
+        }
+        let mut lasting = self.lasting.of(self.run.conversation).into_iter();
+        let lasting = lasting.find(|job| is_it(job.started()));
+        let lasting = lasting.map(|job| job.started().clone());
+        lasting.ok_or(UnknownJob(number))
+    }
+
+    fn start_with_run(&self, number: JobId, job: Job, call: &RunScope) -> JobInfo {
+        let cancel = self.run.cancel.child_token();
+        let (started, doing) = StartedJob::new(number, job, cancel, &self.run, call);
+        let (info, ended) = (started.info.clone(), self.ended.clone());
+        let shown = info.clone();
+        let delivered = Arc::new(Mutex::new(false));
+        self.jobs().push(OfRun {
+            started,
+            delivered: delivered.clone(),
+        });
+        tokio::spawn(async move {
+            let outcome = doing.work().await;
+            deliver(JobResult { info, outcome }, &ended, &delivered).await;
+        });
+        shown
     }
 }
 
 #[async_trait]
 impl Jobs for BackgroundJobs {
-    fn start(&self, job: Job, scope: &RunScope) -> JobId {
-        let mut jobs = self.jobs();
-        let number = JobId(
-            u32::try_from(jobs.len())
-                .unwrap_or(u32::MAX)
-                .saturating_add(1),
-        );
-        let info = JobInfo {
-            job: number,
-            label: job.label,
-            kind: job.kind,
-        };
-        // Cancelled with the run and not with the call, which is over as soon as the job has started.
-        let cancel = self.run.cancel.child_token();
-        let printed = Arc::new(LastWords::default());
-        let (listening, run) = (printed.clone(), self.run.live.clone());
-        let scope = RunScope {
-            cancel: cancel.clone(),
-            live: LiveSender::new(move |event| {
-                listening.listen(&event);
-                run.send(event);
-            }),
-            ..scope.clone()
-        };
-
-        let (outcome_known, outcome) = watch::channel(None);
-        let delivered = Arc::new(Mutex::new(false));
-        jobs.push(Started {
-            info: info.clone(),
-            cancel,
-            printed,
-            outcome,
-            delivered: delivered.clone(),
-        });
-        let ended = self.ended.clone();
-        tokio::spawn(async move {
-            let outcome = run_in_time(job.work.run(&scope), Timeout::None, &scope).await;
-            outcome_known.send_replace(Some(outcome.clone()));
-            deliver(JobResult { info, outcome }, &ended, &delivered).await;
-        });
-        number
+    fn start(&self, job: Job, scope: &RunScope) -> JobInfo {
+        let number = self.lasting.next_number();
+        if job.kind.ends_with_run() {
+            self.start_with_run(number, job, scope)
+        } else {
+            self.lasting.start(number, job, &self.run, scope)
+        }
     }
 
     fn running(&self) -> Vec<JobInfo> {
         let jobs = self.jobs();
-        let working = jobs
+        let of_run = jobs
             .iter()
-            .filter(|job| !*job.delivered.lock().unwrap_or_else(PoisonError::into_inner));
-        working.map(|job| job.info.clone()).collect()
+            .filter(|job| !*job.delivered.lock().unwrap_or_else(PoisonError::into_inner))
+            .map(|job| job.started.info.clone());
+        let lasting = self.lasting.of(self.run.conversation).into_iter();
+        let lasting = lasting.filter(|job| job.works());
+        of_run
+            .chain(lasting.map(|job| job.info().clone()))
+            .collect()
     }
 
     async fn status(&self, job: JobId) -> Result<JobStatus, UnknownJob> {
-        self.look_at(job, |started| match &*started.outcome.borrow() {
-            Some(outcome) => JobStatus::Finished(outcome.clone()),
-            None => JobStatus::Running {
-                output: started.printed.read(),
-            },
-        })
+        Ok(self.find(job)?.status())
+    }
+
+    fn input(&self, job: JobId) -> Result<Option<Arc<dyn JobInput>>, UnknownJob> {
+        Ok(self.find(job)?.input)
     }
 
     async fn stop(&self, job: JobId) -> Result<(), UnknownJob> {
-        let mut outcome = self.look_at(job, |started| {
-            started.cancel.cancel();
-            started.outcome.clone()
-        })?;
-        // It fails only when the task is gone, and then the job is over too.
-        drop(outcome.wait_for(Option::is_some).await);
+        let job = self.find(job)?;
+        job.cancel();
+        job.ended().await;
         Ok(())
     }
 }
@@ -145,7 +134,7 @@ async fn deliver(result: JobResult, inbox: &mpsc::Sender<JobResult>, delivered: 
 impl Drop for BackgroundJobs {
     fn drop(&mut self) {
         for job in self.jobs().iter() {
-            job.cancel.cancel();
+            job.started.cancel();
         }
     }
 }

@@ -22,7 +22,7 @@ pub use bridge::{
 pub use counted::Counted;
 pub use http::Http;
 pub use http_model::HttpModel;
-pub use retrying::Retrying;
+pub use retrying::{Patience, Retrying};
 pub(crate) use secrets::hide as hide_secrets;
 pub use shielded::Shielded;
 pub use transport::{Transport, WireFailure, WireFrame, WireFrames, WireRequest};

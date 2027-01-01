@@ -2,7 +2,7 @@
 
 use super::{
     errors::{Problem, TestCount},
-    projects::{Check, Chosen},
+    projects::{Check, CheckKind, Chosen},
 };
 use crate::protocol::{CheckRanResult, Fact, ToolOutcome, ToolProblem, WorkspacePath};
 
@@ -58,6 +58,7 @@ impl Report {
         });
         let (verdict, word) = match problem {
             _ if failed => (Verdict::Failed, "FAILED"),
+            None if passed && !chosen.kind.finds_out() => (Verdict::Passed, "DONE"),
             None if passed => (Verdict::Passed, "PASSED"),
             problem => {
                 let problem = problem.unwrap_or(ToolProblem::BadArguments);
@@ -72,7 +73,11 @@ impl Report {
         let commands = commands
             .iter()
             .map(|(check, ended)| line(&chosen.project, check, ended));
-        let lines: Vec<_> = std::iter::once(title).chain(commands).collect();
+        let next = after_changes(chosen.kind);
+        let lines: Vec<_> = std::iter::once(title)
+            .chain(commands)
+            .chain(next.map(Into::into))
+            .collect();
         Self {
             verdict,
             text: lines.join("\n"),
@@ -125,6 +130,25 @@ impl Report {
             },
             Verdict::Stopped => ToolOutcome::Stopped { facts },
         }
+    }
+}
+
+/// What to keep in mind after files were changed.
+fn after_changes(kind: CheckKind) -> Option<&'static str> {
+    match kind {
+        CheckKind::FixLint => Some(
+            "Files may have changed, so read them again before you edit them. Run lint to see what is left, and the tests, \
+             because a correction can change what the code does.",
+        ),
+        CheckKind::FixFormat => {
+            Some("Files may have changed, so read them again before you edit them.")
+        }
+        CheckKind::Compile
+        | CheckKind::Lint
+        | CheckKind::Test
+        | CheckKind::Build
+        | CheckKind::Format
+        | CheckKind::Install => None,
     }
 }
 

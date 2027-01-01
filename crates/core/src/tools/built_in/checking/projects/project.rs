@@ -19,7 +19,7 @@ pub struct Project {
     pub part_of: Option<WorkspacePath>,
 }
 
-/// What a check finds out.
+/// What a check finds out, or puts in order.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
 )]
@@ -35,16 +35,25 @@ pub enum CheckKind {
     Build,
     /// Whether the code is formatted. It says nothing about whether it works.
     Format,
+    /// Corrects what the lint program can correct by itself.
+    FixLint,
+    /// Formats the code.
+    FixFormat,
+    /// Gets what the project depends on, in the versions it names.
+    Install,
 }
 
 impl CheckKind {
     /// All of them, in the order they are shown.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
         Self::Compile,
         Self::Lint,
         Self::Test,
         Self::Build,
         Self::Format,
+        Self::FixLint,
+        Self::FixFormat,
+        Self::Install,
     ];
 
     /// The name the model uses.
@@ -55,6 +64,17 @@ impl CheckKind {
             Self::Test => "test",
             Self::Build => "build",
             Self::Format => "format",
+            Self::FixLint => "fix_lint",
+            Self::FixFormat => "fix_format",
+            Self::Install => "install",
+        }
+    }
+
+    /// Whether it says something about the code. The others change files, and their end says only that they worked.
+    pub fn finds_out(self) -> bool {
+        match self {
+            Self::Compile | Self::Lint | Self::Test | Self::Build | Self::Format => true,
+            Self::FixLint | Self::FixFormat | Self::Install => false,
         }
     }
 }

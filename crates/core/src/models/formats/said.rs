@@ -32,11 +32,16 @@ pub fn instructions(input: &ModelInput, adjustments: &Adjustments) -> Vec<String
     if let (ReplyFormat::Json { schema, .. }, JsonForm::InWords) =
         (&input.settings.format, adjustments.json)
     {
-        texts.push(format!(
-            "Give your final answer only as JSON that fits this schema, without any other words:\n{schema}"
-        ));
+        texts.push(json_in_words(schema));
     }
     texts
+}
+
+/// Asks for an answer with this schema, where the setting of the provider cannot be used.
+pub fn json_in_words(schema: &serde_json::Value) -> String {
+    format!(
+        "Give your final answer only as JSON that fits this schema, without any other words:\n{schema}"
+    )
 }
 
 /// The schema that goes into the setting of the provider, with its name.

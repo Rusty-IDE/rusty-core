@@ -209,7 +209,8 @@ async fn the_projects_are_shown_with_their_commands() {
         text,
         "core (Cargo)\n- compile: cargo check --workspace --all-targets\n- lint: cargo clippy --workspace \
          --all-targets\n- test: cargo test --workspace\n- build: cargo build --workspace\n- format: cargo fmt \
-         --check\n- parts that can be checked alone: core/a"
+         --check\n- fix_lint: cargo clippy --fix --workspace --all-targets --allow-dirty --allow-staged\n- \
+         fix_format: cargo fmt\n- install: cargo fetch\n- parts that can be checked alone: core/a"
     );
     let (text, _) = bench.read("project_info", serde_json::json!({})).await;
     assert!(

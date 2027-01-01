@@ -30,7 +30,7 @@ pub struct RunCheck {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckArguments {
-    /// What to find out.
+    /// What to find out or to put in order.
     check: CheckKind,
     /// The folder of the project, or of one part of it such as a crate. Only needed when there are several projects.
     #[serde(default)]
@@ -88,8 +88,9 @@ impl TypedTool for RunCheck {
         ToolAbout {
             name: ToolName("run_check".into()),
             description: "Checks a project with its own commands: whether it compiles, follows its lint rules, passes its \
-                          tests, builds or is formatted. The answer begins with PASSED, FAILED or DID NOT RUN; the last \
-                          says nothing about the code. Prefer it to run_command for these. While you work, run the \
+                          tests, builds or is formatted. fix_lint and fix_format correct its files, and install gets \
+                          what it depends on. The answer begins with PASSED, DONE, FAILED or DID NOT RUN; the last \
+                          says nothing about the code. Prefer it to run_command for all of these. While you work, run the \
                           tests of what you changed, and all tests once at the end. Works for any language: when a \
                           project is not known yet, the answer says how to teach it."
                 .into(),
@@ -136,6 +137,7 @@ impl TypedTool for RunCheck {
             label,
             kind: JobKind::Ends,
             work: Box::new(work),
+            input: None,
         };
         start_job(self.jobs.as_ref(), job, scope)
     }

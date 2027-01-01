@@ -48,7 +48,8 @@ pub struct SearchCodebase {
 pub struct SearchArguments {
     /// The code you look for: names, behavior, error messages or data flow. Name what you know exactly.
     request: String,
-    /// The folder or file to search in. Leave it out for the whole workspace.
+    /// The folder or file to search in, or a library the project uses, as `library:serde/src`. Leave it out for the whole
+    /// workspace.
     #[serde(default)]
     path: WorkspacePath,
     /// Only files that match this pattern, counted from `path`: `*.ts` or `src/**/*.rs`.

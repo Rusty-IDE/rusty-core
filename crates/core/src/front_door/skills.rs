@@ -17,6 +17,11 @@ impl CoreParts {
     }
 }
 
+/// What a skill is called now that older chats know by another name. `spec` did all steps of a change, and building took the longest.
+fn new_name(name: &str) -> Option<&'static str> {
+    (name == "spec").then_some("spec-build")
+}
+
 /// The one the request names is chosen and open. Otherwise the chat goes on with its own. When the open one was deleted, the
 /// chosen one is open again.
 pub(super) fn skills_of(
@@ -29,7 +34,10 @@ pub(super) fn skills_of(
         Some(name) => (name, name, None),
         None => (&before.chosen, &before.open, before.tools),
     };
-    let find = |name: &SkillName| all.iter().find(|skill| skill.name == *name);
+    let named = |name: &str| all.iter().find(|skill| skill.name.0 == name);
+    // One with a new name has tools that the chat could not know.
+    let tools = tools.filter(|_| named(&chosen.0).is_some());
+    let find = |name: &SkillName| named(&name.0).or_else(|| named(new_name(&name.0)?));
     let Some(chosen) = find(chosen) else {
         let name = &chosen.0;
         return Err(Reason(format!(

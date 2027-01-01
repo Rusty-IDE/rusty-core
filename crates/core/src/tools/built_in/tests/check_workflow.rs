@@ -99,8 +99,20 @@ async fn a_name_that_leads_to_no_workflow_is_refused() {
         text.starts_with(".rusty/workflows/other.md: the file does not exist"),
         "{text}"
     );
-    for name in ["old/release", "../secret"] {
+    for name in ["old/release", "../secret", "plans/old/albums", "plans/../x"] {
         let (_, text) = failed(check(&[(FILE, "")], name).await);
         assert!(text.contains("is not the name of a workflow"), "{text}");
     }
+}
+
+#[tokio::test]
+async fn a_plan_is_checked_too() {
+    let plan = "# Albums\n## Saved\n- done when: `good`\n## Shown\n";
+    let files = [(".rusty/plans/albums.md", plan), ("bin/good", "")];
+    let (text, _) = done(check(&files, "plans/albums").await);
+    assert!(text.contains("understood \"Albums\""), "{text}");
+    assert!(
+        text.ends_with("- Step 2 counts as done as soon as the agent says so."),
+        "{text}"
+    );
 }

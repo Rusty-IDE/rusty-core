@@ -34,7 +34,11 @@ fn bench(answer: Approval) -> Bench {
     let (folder, scope) = (new_folder(), run_scope());
     let (sender, ended) = mpsc::channel(10);
     let answers = Arc::new(Answers::new(answer));
-    let jobs = Arc::new(BackgroundJobs::new(scope.clone(), sender));
+    let jobs = Arc::new(BackgroundJobs::new(
+        scope.clone(),
+        sender,
+        Default::default(),
+    ));
     let real = Arc::new(LocalCommands::new(folder.path().into(), None));
     let commands = Arc::new(AskingCommands::new(real, answers.clone()));
     let tool = DebuggerTool::new(commands, Arc::default(), jobs.clone());

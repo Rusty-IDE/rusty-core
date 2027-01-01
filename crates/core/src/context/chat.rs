@@ -5,15 +5,15 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use super::{
-    compaction::{shorten, Compaction, Limits},
+    compaction::{new_milestone, shorten, Compaction, Limits, Shortened},
     compose::{build_report, compaction_report, size_of_history, FixedParts, LearnedWindows},
     conversation::{is_undone, ChatKind, ConversationStore, Seen, StoredConversation, View},
     parts::Texts,
 };
 use crate::protocol::{
-    AskedBy, BuiltInput, CompactionReport, ContextError, ContextSelection, ConversationContext,
-    ConversationId, Entry, HistoryItem, InputRequest, LiveEvent, Mode, Model, ModelInfo,
-    ModelInput, ReplySettings, RunId, RunScope, Tokens, UserMessage, WaitingFor,
+    AskedBy, BuiltInput, CompactionMethod, CompactionReport, ContextError, ContextSelection,
+    ConversationContext, ConversationId, Entry, InputRequest, LiveEvent, Mode, Model, ModelInfo,
+    ModelInput, ReplySettings, RunId, RunScope, Tokens, Usage, UserMessage, WaitingFor,
 };
 
 /// The conversation is shortened when the input fills this much of the window, in percent.
@@ -97,7 +97,8 @@ impl ConversationContext for Chat {
         Ok(())
     }
 
-    /// 1. Read the pins again. 2. Put the fixed parts together. 3. Measure. 4. Shorten when it is too much. 5. Report.
+    /// 1. Read the pins again. 2. Put the fixed parts together. 3. Measure. 4. Shorten when a milestone ended or when it is too
+    /// much. 5. Report.
     async fn next_input(
         &mut self,
         request: InputRequest<'_>,
@@ -110,11 +111,11 @@ impl ConversationContext for Chat {
         let fixed = FixedParts::new(&self.shared.texts, selection, *mode, request.tools)
             .map_err(|error| ContextError::BadPart(error.to_string()))?;
         let window = self.window(&request);
+        let mut compaction = self.begin_milestone(&fixed).await?;
         let (mut history, mut size) = self.measured(&fixed);
-        let mut compaction = None;
         if size > percent(window, FULL) {
-            compaction = self.shortened(&fixed, size, window, scope).await?;
-            if compaction.is_some() {
+            if let Some(report) = self.shortened(&fixed, size, window, scope).await? {
+                compaction = Some(report);
                 (history, size) = self.measured(&fixed);
             }
         }
@@ -124,7 +125,7 @@ impl ConversationContext for Chat {
         let room = Tokens(window.0.saturating_sub(size.0));
         let history: Vec<_> = history.into_iter().map(|seen| seen.item).collect();
         let input = ModelInput {
-            asked_by: asked_by(&history, self.open.kind),
+            asked_by: self.asked_by(),
             instructions: fixed.instructions.clone(),
             tools: request.tools.to_vec(),
             history,
@@ -213,14 +214,51 @@ impl Chat {
         let Some(shortened) = shortened.filter(|shortened| shortened.size < before) else {
             return Ok(None);
         };
-        let conversation = self.open.conversation;
-        let compaction = shortened.compaction.clone();
-        self.shared
-            .store
-            .compact(conversation, compaction.clone())
-            .await?;
-        self.stored.compactions.push(compaction);
+        self.save(&shortened.compaction).await?;
         Ok(Some(compaction_report(self.view(), before, shortened)))
+    }
+
+    /// Leaves out what belongs to an earlier milestone of a plan. `None` when no new one begins.
+    async fn begin_milestone(
+        &mut self,
+        fixed: &FixedParts,
+    ) -> Result<Option<CompactionReport>, ContextError> {
+        let Some(compaction) = new_milestone(self.view()) else {
+            return Ok(None);
+        };
+        let (_, before) = self.measured(fixed);
+        self.save(&compaction).await?;
+        let (_, size) = self.measured(fixed);
+        let shortened = Shortened {
+            compaction,
+            size,
+            method: CompactionMethod::NewMilestone,
+            usage: Usage::default(),
+        };
+        Ok(Some(compaction_report(self.view(), before, shortened)))
+    }
+
+    async fn save(&mut self, compaction: &Compaction) -> Result<(), ContextError> {
+        let store = &self.shared.store;
+        store
+            .compact(self.open.conversation, compaction.clone())
+            .await?;
+        self.stored.compactions.push(compaction.clone());
+        Ok(())
+    }
+
+    /// The user, when their message has no reply yet. The message of a sub-agent's conversation is from an agent.
+    fn asked_by(&self) -> AskedBy {
+        let ChatKind::User = self.open.kind else {
+            return AskedBy::Agent;
+        };
+        // Not from what the model sees: when a summary stands for the replies, an old message would look new.
+        let mut entries = self.stored.entries.iter().rev();
+        let said = entries.find(|saved| matches!(saved.entry, Entry::User(_) | Entry::Reply(_)));
+        match said {
+            Some(saved) if matches!(saved.entry, Entry::User(_)) => AskedBy::User,
+            Some(_) | None => AskedBy::Agent,
+        }
     }
 }
 
@@ -234,17 +272,4 @@ fn fitted(mut settings: ReplySettings, info: &ModelInfo, room: Tokens) -> ReplyS
         settings.max_output = Some(room);
     }
     settings
-}
-
-/// The user, when their message has no reply yet. The message of a sub-agent's conversation is from an agent.
-fn asked_by(history: &[HistoryItem], kind: ChatKind) -> AskedBy {
-    let ChatKind::User = kind else {
-        return AskedBy::Agent;
-    };
-    let last = history.iter().rev().find_map(|item| match item {
-        HistoryItem::Entry(Entry::User(_)) => Some(AskedBy::User),
-        HistoryItem::Entry(Entry::Reply(_)) => Some(AskedBy::Agent),
-        HistoryItem::Entry(_) | HistoryItem::Summary(_) => None,
-    });
-    last.unwrap_or(AskedBy::Agent)
 }

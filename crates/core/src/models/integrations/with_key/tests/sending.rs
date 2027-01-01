@@ -2,17 +2,23 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use super::{ask, mine, Create, ANTHROPIC, GO, MISTRAL, OPENAI, OPENROUTER, OWN, ZEN};
+use super::{
+    ask, mine, Create, ANTHROPIC, CODING_PLAN, DEEPSEEK, GO, MISTRAL, OPENAI, OPENROUTER, OWN,
+    QWEN, TOKEN_PLAN, ZEN,
+};
 use crate::{
     models::{
         formats::tests::{done, input, text, thoughtful_reply, user},
         Integration, KeyProvider,
     },
     protocol::{
-        CallId, Cost, Entry, HistoryItem, ModelInfo, ModelInput, ModelName, Reply, StopReason,
-        Tokens, ToolOutcome,
+        CallId, Cost, Entry, HistoryItem, ModelError, ModelInfo, ModelInput, ModelName, Reply,
+        ReplyFormat, StopReason, Tokens, ToolOutcome,
     },
-    test_support::fake_provider::{locked, FakeProvider, Recorded},
+    test_support::{
+        fake_provider::{locked, FakeProvider, Recorded},
+        run_scope,
+    },
 };
 
 fn chat(delta: &Value, finish: &str) -> String {
@@ -88,6 +94,11 @@ async fn each_model_is_asked_in_its_format_with_the_key_in_its_place() {
     .await;
     is_sent_to(ANTHROPIC, "claude-x", anthropic, "/messages", own).await;
     is_sent_to(MISTRAL, "x", "https://api.mistral.ai/v1", chat, bearer).await;
+    is_sent_to(DEEPSEEK, "x", "https://api.deepseek.com", chat, bearer).await;
+    let plan = "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1";
+    is_sent_to(TOKEN_PLAN, "x", plan, chat, bearer).await;
+    let plan = "https://coding-intl.dashscope.aliyuncs.com/v1";
+    is_sent_to(CODING_PLAN, "x", plan, chat, bearer).await;
     is_sent_to(OWN, "x", "http://localhost:1/v1", chat, bearer).await;
 }
 
@@ -159,6 +170,87 @@ async fn mistral_gets_only_what_it_accepts() {
     assert!(id.len() == 9 && id.chars().all(|letter| letter.is_ascii_alphanumeric()));
     assert_eq!(messages[place + 1]["tool_call_id"], id);
     assert_eq!(messages[place + 2]["tool_call_id"], "Abc123xyZ");
+}
+
+fn wanting_json() -> ModelInput {
+    let mut input = input(vec![user("one")]);
+    input.settings.format = ReplyFormat::Json {
+        name: "answer".into(),
+        schema: json!({ "type": "object", "title": "Wanted" }),
+    };
+    input
+}
+
+/// Whether the instructions ask for the schema.
+fn asks_in_words(body: &Value) -> bool {
+    let instructions = body["messages"][0]["content"].as_str().expect("a text");
+    assert!(instructions.starts_with("Be good."));
+    instructions.contains("JSON") && instructions.contains("Wanted")
+}
+
+#[tokio::test]
+async fn deepseek_always_gets_thinking_back_and_no_schema() {
+    // This reply was of another model, so its thinking stays here.
+    let history = vec![user("one"), thoughtful_reply(), user("two")];
+    let body = sent(DEEPSEEK, "deepseek-flash", &input(history)).await;
+    let messages = body["messages"].as_array().expect("messages");
+    let with_thinking: Vec<_> = messages
+        .iter()
+        .filter(|message| message.get("reasoning_content").is_some())
+        .collect();
+    assert_eq!(with_thinking.len(), 1);
+    assert_eq!(with_thinking[0]["role"], "assistant");
+    assert_eq!(with_thinking[0]["reasoning_content"], "");
+    assert!(body.get("response_format").is_none() && !asks_in_words(&body));
+
+    let body = sent(DEEPSEEK, "deepseek-flash", &wanting_json()).await;
+    assert_eq!(body["response_format"], json!({ "type": "json_object" }));
+    assert!(asks_in_words(&body));
+}
+
+#[tokio::test]
+async fn deepseeks_own_thinking_goes_back_as_it_was() {
+    let thinking = chat(&json!({ "reasoning_content": "Hm" }), "");
+    let pieces = vec![thinking, chat(&json!({ "content": "hi" }), "stop")];
+    let (_, back) = sent_back(DEEPSEEK, pieces).await;
+    assert_eq!(back["reasoning_content"], "Hm");
+}
+
+#[tokio::test]
+async fn a_reply_that_deepseek_broke_off_is_asked_again() {
+    for reason in ["insufficient_system_resource", "aborted"] {
+        let pieces = vec![Ok(chat(&json!({ "content": "h" }), reason))];
+        let provider = DEEPSEEK(Arc::new(FakeProvider::answering(vec![Ok(pieces)])));
+        let model = provider.model(unlisted(&provider, "x"), mine());
+        let model = model.expect("it can be made");
+        let reply = model.reply(&input(vec![user("one")]), &run_scope()).await;
+        assert!(matches!(reply, Err(ModelError::Temporary(_))), "{reason}");
+    }
+}
+
+#[tokio::test]
+async fn qwen_gets_a_limit_with_the_thinking_and_a_schema_only_where_it_knows_them() {
+    let table = [
+        ("qwen4-max", true, true),
+        ("glm-5.4", true, false),
+        ("qwen-plus", false, false),
+    ];
+    for (model, knows_limit, takes_schema) in table {
+        let body = sent(QWEN, model, &wanting_json()).await;
+        let (limit, other) = if knows_limit {
+            ("max_completion_tokens", "max_tokens")
+        } else {
+            ("max_tokens", "max_completion_tokens")
+        };
+        assert_eq!(body[limit], 500, "{model}");
+        assert!(body.get(other).is_none(), "{model}");
+        assert_eq!(
+            body.get("response_format").is_some(),
+            takes_schema,
+            "{model}"
+        );
+        assert_eq!(asks_in_words(&body), !takes_schema, "{model}");
+    }
 }
 
 /// Lets a model answer, then sends that answer back.

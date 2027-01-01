@@ -81,9 +81,10 @@ impl Inbox {
         std::mem::take(&mut self.results)
     }
 
-    /// Refuses messages from now on. One that was sent before is still found by `look`, so none is lost in between.
+    /// Refuses messages and results from now on. One that was sent before is still found by `look`, so none is lost in between.
     pub(super) fn close(&mut self) {
         self.from_app.close();
+        self.from_jobs.close();
         self.look();
     }
 }

@@ -80,7 +80,11 @@ pub fn bench_with(ending: Option<Ending>, outputs: &Arc<KeptOutputs>) -> Bench {
         ran: Mutex::default(),
     });
     let real: Arc<dyn Commands> = commands.clone();
-    let jobs = Arc::new(BackgroundJobs::new(scope.clone(), sender));
+    let jobs = Arc::new(BackgroundJobs::new(
+        scope.clone(),
+        sender,
+        Default::default(),
+    ));
     let mut tools = command_tools(&real, outputs, &(jobs as _));
     let read_output: Arc<dyn Tool> = Arc::new(Typed::new(ReadOutput::new(outputs.clone(), None)));
     tools.push(read_output);

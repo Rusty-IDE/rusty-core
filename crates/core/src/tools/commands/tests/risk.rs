@@ -94,3 +94,10 @@ fn only_a_program_that_looks_is_allowed_as_a_whole() {
         );
     }
 }
+
+#[test]
+fn correcting_code_is_asked_about_but_not_destructive() {
+    for line in ["dart fix --apply", "./mvnw spotless:apply", "npm install"] {
+        assert_eq!(rated(line), Risk::Elevated, "{line}");
+    }
+}

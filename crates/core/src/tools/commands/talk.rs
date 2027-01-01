@@ -9,6 +9,7 @@ use tokio::{
 };
 
 use super::CommandError;
+use crate::protocol::RunScope;
 
 /// How much output is kept. The end of it, because that is where errors and summaries are.
 const KEPT_BYTES: usize = 2 * 1024 * 1024;
@@ -26,6 +27,8 @@ pub struct Talk {
 pub struct Line {
     /// Without the line break.
     pub text: String,
+    /// Who types it. The user is asked there, because the run that started the program can be over.
+    pub scope: RunScope,
     /// Told whether it was typed. The user may have refused it.
     pub typed: oneshot::Sender<Result<(), CommandError>>,
 }

@@ -19,7 +19,7 @@ use crate::{
 /// Looks at four things, in this order:
 /// 1. Something in the inbox: prepare another turn. The run never finishes over an unread message or result.
 /// 2. Background jobs that end by themselves: wait for them, at most [`LONGEST_JOB_WAIT`]. Then they are stopped and the
-///    model is told. A message ends the wait. Jobs that run until stopped do not hold it up.
+///    model is told. A message ends the wait. Jobs that run until stopped, or go on after the run, do not hold it up.
 /// 3. The finish checks that apply. When one does not pass, the model reads what is missing and gets another round.
 ///
 /// After the last round a run without a goal completes and names the checks that did not pass. A check that could not run never sends
@@ -39,7 +39,9 @@ pub(in crate::run) async fn check_finish(
         return Ok(Next::PrepareTurn);
     }
     let reports = check_all(state, parts, scope).await;
-    if scope.cancel.is_cancelled() {
+    // The checks can take minutes, and a job that goes on may have ended meanwhile.
+    state.inbox.look();
+    if !state.inbox.is_empty() || scope.cancel.is_cancelled() {
         return Ok(Next::PrepareTurn);
     }
     let missing: Vec<_> = reports.iter().filter_map(missing).collect();

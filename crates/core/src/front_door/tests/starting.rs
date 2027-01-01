@@ -64,7 +64,7 @@ async fn only_one_run_works_in_a_chat() {
 async fn a_request_that_cannot_run_is_refused_with_every_reason_and_leaves_no_message() {
     let bench = bench(vec![]);
     let bad = request("hi")
-        .skill(SkillName("review".into()))
+        .skill(SkillName("proofread".into()))
         .parent(RunId(Uuid::from_u128(1)))
         .finish_checks(vec![CheckName("nothing".into())]);
     let mut bad = bad.build();

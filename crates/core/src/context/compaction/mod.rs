@@ -2,11 +2,14 @@
 //!
 //! Nothing is deleted. A [`Compaction`] only says how the saved entries are shown to the model.
 //!
-//! `shorten` tries the cheapest way first: old copies of files, then a summary, then cutting long tool output.
+//! `new_milestone` does it when a milestone of a plan ends, also when there is room, because what was read for the last one only
+//! distracts. `shorten` tries the cheapest way first: old copies of files, then a summary, then cutting long tool output.
 
+mod new_milestone;
 mod shorten;
 mod summarise;
 
+pub(super) use new_milestone::new_milestone;
 pub(super) use shorten::{shorten, Limits, Shortened};
 
 use serde::{Deserialize, Serialize};

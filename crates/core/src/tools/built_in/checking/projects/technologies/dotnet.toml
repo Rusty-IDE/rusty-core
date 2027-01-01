@@ -4,6 +4,8 @@ compile = ["dotnet", "build"]
 test = ["dotnet", "test"]
 build = ["dotnet", "build"]
 format = ["dotnet", "format", "--verify-no-changes"]
+fix_format = ["dotnet", "format"]
+install = ["dotnet", "restore"]
 
 [whole]
 when = ["*.sln", "*.slnx"]

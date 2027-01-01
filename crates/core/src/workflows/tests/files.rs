@@ -162,3 +162,40 @@ fn a_value_that_would_change_the_command_is_refused() {
     }
     assert_eq!(problem_with("tag_2", "v0.1.80"), None);
 }
+
+#[test]
+fn a_plan_is_never_mixed_up_with_a_workflow_of_the_same_name() {
+    let folder = tempfile::tempdir().expect("the system has a folder for this");
+    for (file, text) in [
+        ("workflows/albums.md", "# Repeated\n## One\n"),
+        ("plans/albums.md", "# Built once\n## One\n"),
+        ("plans/wrong.md", "# W\n"),
+    ] {
+        put(folder.path(), &format!(".rusty/{file}"), text);
+    }
+    let found = find_workflows(folder.path());
+    let named = found.workflows.iter().map(|it| {
+        let (name, title) = (it.name.0.as_str(), it.title.as_str());
+        (name, title, it.name.is_plan())
+    });
+    let named: Vec<_> = named.collect();
+    let expected = [
+        ("albums", "Repeated", false),
+        ("plans/albums", "Built once", true),
+    ];
+    assert_eq!(named, expected);
+    let problem = &found.problems[0].0;
+    assert!(problem.starts_with(".rusty/plans/wrong.md: "), "{problem}");
+}
+
+/// The agent copies it, so it must be right.
+#[test]
+fn the_plan_in_the_skill_can_be_read() {
+    let skill = include_str!("../../skills/built_in/long-build.md");
+    let (_, plan) = skill.split_once("```markdown\n").expect("it is there");
+    let (plan, _) = plan.split_once("```").expect("it ends");
+    let plan = read(plan).expect("it is right");
+    assert_eq!(plan.steps.len(), 2);
+    assert!(plan.about.contains("**Decisions**"), "{}", plan.about);
+    assert!(plan.steps.iter().all(|step| !step.proofs.is_empty()));
+}

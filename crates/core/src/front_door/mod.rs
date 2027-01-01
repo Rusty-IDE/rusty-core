@@ -40,6 +40,7 @@ mod run_clock;
 mod run_handle;
 mod settle;
 mod skills;
+mod start_error;
 mod start_run;
 mod stores;
 mod sub_agents;
@@ -48,8 +49,9 @@ mod tests;
 mod workflows;
 mod working_run;
 
-pub use self::core::{Core, OpenChat, StartError};
+pub use self::core::{Core, OpenChat};
 pub use core_builder::{BuildError, CoreBuilder};
 pub use run_handle::{RunEnded, RunHandle};
 pub use settle::SettleError;
+pub use start_error::StartError;
 pub use stores::Stores;

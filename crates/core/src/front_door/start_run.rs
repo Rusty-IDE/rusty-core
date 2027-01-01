@@ -38,7 +38,11 @@ pub(super) async fn start_run(
     core: &Arc<CoreParts>,
 ) -> Result<RunHandle, StartError> {
     close_broken_runs(core.stores.leases.as_ref(), core.events.as_ref()).await?;
-    let connections = Connections::new(recipe.conversation, core.clock.clone());
+    let connections = Connections::new(
+        recipe.conversation,
+        core.clock.clone(),
+        core.lasting_jobs.clone(),
+    );
     let (ready, lease, handle) = prepare(recipe, None, connections, core).await?;
     tokio::spawn(work(ready, lease, core.clone()));
     Ok(handle)

@@ -77,6 +77,13 @@ pub enum RunEvent {
         #[serde(default)]
         worked: Option<WorkTime>,
     },
+    /// A tool started a request to its smart model.
+    SmartToolAsked {
+        /// The tool call requesting help.
+        call: CallId,
+        /// The integration and model name, without credentials.
+        model: String,
+    },
     /// Tools asked the small model, such as for smart search.
     ToolsAskedModel {
         /// What it used for all of them.

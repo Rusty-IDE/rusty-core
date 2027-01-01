@@ -18,8 +18,20 @@ use crate::protocol::WorkspacePath;
 /// Folders with dependencies and build results. Skipped also when Git does not ignore them.
 const SKIPPED: &[&str] = &["__pycache__", "dist", "node_modules", "target", "venv"];
 
+/// The same in the source of a library. What it was built into is often all there is, so `dist` counts.
+const SKIPPED_IN_LIBRARY: &[&str] = &["__pycache__", "node_modules"];
+
 /// How deep repositories inside the workspace are looked for.
 const REPOSITORY_LEVELS: usize = 8;
+
+/// Whose files they are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Owner {
+    /// The project. What Git ignores there is not shown.
+    Project,
+    /// A library. What the project ignores says nothing about it.
+    Library,
+}
 
 /// Which files and folders are wanted.
 pub struct Selection {
@@ -69,13 +81,13 @@ impl Selection {
 
 /// Everything that is selected in this workspace. `start` is the full path of the selected folder or file.
 pub(super) fn walk(
-    workspace: &Path,
+    (workspace, owner): (&Path, Owner),
     start: &Path,
     selection: &Selection,
     cancel: &CancellationToken,
 ) -> Result<BTreeSet<ListEntry>, FileError> {
     let mut entries = BTreeSet::new();
-    for found in walker(start, selection.levels).flatten() {
+    for found in walker(start, owner, selection.levels).flatten() {
         if cancel.is_cancelled() {
             return Err(FileError::Cancelled);
         }
@@ -102,7 +114,18 @@ pub(super) fn entry(path: &Path, kind: EntryKind) -> Option<ListEntry> {
 
 /// Walks each repository from its own folder. The workspace may ignore the repositories in it, and their files are
 /// still wanted.
-fn walker(start: &Path, levels: usize) -> ignore::Walk {
+fn walker(start: &Path, owner: Owner, levels: usize) -> ignore::Walk {
+    if owner == Owner::Library {
+        return WalkBuilder::new(start)
+            .standard_filters(false)
+            .max_depth(Some(levels))
+            .filter_entry(|entry| {
+                let name = entry.file_name().to_string_lossy();
+                entry.depth() == 0
+                    || !(SKIPPED_IN_LIBRARY.contains(&name.as_ref()) || name.starts_with('.'))
+            })
+            .build();
+    }
     let repositories = nested_repositories(start, levels.min(REPOSITORY_LEVELS));
     let mut builder = WalkBuilder::new(start);
     for repository in &repositories {

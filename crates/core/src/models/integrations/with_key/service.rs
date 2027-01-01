@@ -3,7 +3,10 @@
 use serde_json::Value;
 
 use crate::{
-    models::{formats::DataFormat, KeyPlace},
+    models::{
+        formats::{json_in_words, DataFormat},
+        KeyPlace,
+    },
     protocol::{Abilities, CredentialName, Effort, ModelInfo, ModelInput, ModelName, Tokens},
 };
 
@@ -108,6 +111,20 @@ pub fn efforts(names: &Value) -> Vec<Effort> {
     let names = names.as_array().into_iter().flatten();
     let names = names.filter_map(Value::as_str);
     names.filter_map(Effort::named).collect()
+}
+
+/// Moves a wanted schema from the setting into the instructions, for a model that refuses the setting. Tells whether there was
+/// one.
+pub fn schema_in_words(body: &mut Value) -> bool {
+    let format = body.as_object_mut();
+    let Some(format) = format.and_then(|body| body.remove("response_format")) else {
+        return false;
+    };
+    let words = json_in_words(&format["json_schema"]["schema"]);
+    let instructions = &mut body["messages"][0]["content"];
+    let before = instructions.as_str().unwrap_or_default();
+    *instructions = format!("{before}\n\n{words}").into();
+    true
 }
 
 /// Whether a list contains this name.

@@ -10,7 +10,7 @@ use super::{
     swap::write_whole,
     Attempt, Changes, ChoiceError, Decisions, DiskFiles, FileError, Place, Settled, VirtualFiles,
 };
-use crate::protocol::{ConversationId, EntryNumber};
+use crate::protocol::{ConversationId, EntryNumber, PointId};
 
 /// Everything that is still open in a chat, in a folder of its own:
 ///
@@ -90,6 +90,15 @@ impl ChatChanges {
     /// Puts back what was changed for real. The changes of virtual mode are gone with [`forget`](Self::forget).
     pub async fn undo(&self, decisions: &Decisions) -> Result<Settled, ChoiceError> {
         self.attempt()?.put_back(decisions).await
+    }
+
+    /// Puts back what was changed since this point. `None` when the point is gone.
+    pub async fn go_back(
+        &self,
+        point: PointId,
+        decisions: &Decisions,
+    ) -> Result<Option<Settled>, ChoiceError> {
+        self.attempt()?.put_back_to(point, decisions).await
     }
 
     /// A run finished its work. What it changed for real can be undone until the next one begins. Changes of virtual mode still

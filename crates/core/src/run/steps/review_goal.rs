@@ -36,7 +36,7 @@ pub(super) async fn review_goal(
         facts: &state.progress.facts,
         answer: &state.progress.answer,
     });
-    let review = understood(parts.sub_agents.run(task, scope).await);
+    let review = understood(parts.sub_agents.review(task, scope).await);
     if scope.cancel.is_cancelled() {
         return Ok(Next::PrepareTurn);
     }

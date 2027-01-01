@@ -9,4 +9,4 @@ mod with_key;
 
 pub use codex::Codex;
 pub use copilot::{Copilot, OldCopilotSignIn, RenewedSignIn, COPILOT_KEYCHAIN};
-pub use with_key::{KeyProvider, OwnServer, ServerFormat};
+pub use with_key::{KeyProvider, OwnServer, QwenRegion, ServerFormat};

@@ -155,3 +155,34 @@ async fn each_line_for_an_unknown_program_is_asked_about() {
     assert_eq!((&asked[1].action, asked[1].risk), (&line, Risk::Elevated));
     assert_eq!(asked[1].grant, None);
 }
+
+/// Without a terminal, this one never asks for a line.
+#[tokio::test]
+async fn a_debugger_that_opens_silently_gets_its_lines() {
+    let bench = bench(Approval::Once);
+    bench.script(
+        "netcoredbg",
+        "while read -r line; do sleep 0.2; echo \"did $line\"; done",
+    );
+    let text = bench
+        .done(json!({ "open": open("./netcoredbg", &[]), "say": ["break", "run"] }))
+        .await;
+    assert!(
+        text.ends_with("<< break\ndid break\n<< run\ndid run"),
+        "{text}"
+    );
+    assert_eq!(bench.asked().len(), 1, "it is known");
+}
+
+#[tokio::test]
+async fn the_debugger_of_php_is_known_by_its_prompt() {
+    let bench = bench(Approval::Once);
+    bench.script(
+        "phpdbg",
+        "printf 'prompt> '; while read -r line; do echo; sleep 1; printf '[did %s]\\nprompt> ' \"$line\"; done",
+    );
+    let text = bench
+        .done(json!({ "open": open("./phpdbg", &["-q", "a.php"]), "say": ["run"] }))
+        .await;
+    assert!(text.ends_with("<< run\n\n[did run]\nprompt>"), "{text}");
+}

@@ -1,4 +1,4 @@
-//! The tool that reads a workflow file as the core does. It belongs to the skill `workflow-author`.
+//! The tool that reads a workflow file or a plan as the core does. It belongs to the skills `workflow-author` and `long-build`.
 //!
 //! One mistake makes such a file unusable, and a line that is almost a rule is not enforced. The agent that writes the file
 //! cannot see either. The tool runs nothing, because a proof may belong to something that must not happen yet.
@@ -16,7 +16,7 @@ use crate::{
         WorkflowName, WorkspacePath,
     },
     tools::{is_installed, ToolAbout, TypedTool, Workspace},
-    workflows::{not_enforced, read_workflow, understood, WORKFLOWS_FOLDER},
+    workflows::{file_of, not_enforced, read_workflow, understood, WORKFLOWS_FOLDER},
 };
 
 /// Checks workflow files.
@@ -28,7 +28,8 @@ pub struct CheckWorkflow {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkflowArguments {
-    /// The name of the workflow: that of its file in `.rusty/workflows`, without `.md`.
+    /// The name of its file, without `.md`: `release` for `.rusty/workflows/release.md`, and `plans/albums` for the plan
+    /// `.rusty/plans/albums.md`.
     name: String,
 }
 
@@ -84,7 +85,7 @@ impl TypedTool for CheckWorkflow {
     fn about(&self) -> ToolAbout {
         ToolAbout {
             name: ToolName("check_workflow".into()),
-            description: "Reads a workflow file as the core does. Says what is wrong with it, or what the core will \
+            description: "Reads the file of a workflow or a plan as the core does. Says what is wrong with it, or what the core will \
                           enforce in each step and what may not be as you meant it. Runs none of the commands."
                 .into(),
             access: vec![Access::ReadFiles],
@@ -95,16 +96,17 @@ impl TypedTool for CheckWorkflow {
     }
 
     async fn run(&self, arguments: WorkflowArguments, _: &RunScope) -> ToolOutcome {
-        let name = arguments.name;
-        let path = match WorkspacePath::new(format!("{WORKFLOWS_FOLDER}/{name}.md")) {
-            Ok(path) if !name.contains('/') => path,
-            _ => return not_a_name(&name),
+        let name = WorkflowName(arguments.name);
+        let alone = name.0.strip_prefix(WorkflowName::PLANS).unwrap_or(&name.0);
+        let path = match WorkspacePath::new(file_of(&name)) {
+            Ok(path) if !alone.contains('/') => path,
+            _ => return not_a_name(&name.0),
         };
         let file = match self.workspace.files.read(&path).await {
             Ok(file) => file,
             Err(error) => return file_failed(&path, &error),
         };
-        let text = match read_workflow(WorkflowName(name), &file.text) {
+        let text = match read_workflow(name, &file.text) {
             Ok(workflow) => {
                 let mut parts = vec![understood(&workflow)];
                 parts.extend(list("Look at these again:", &self.doubts(&workflow)));
@@ -130,7 +132,7 @@ fn not_a_name(name: &str) -> ToolOutcome {
     ToolOutcome::Failed {
         problem: ToolProblem::BadArguments,
         text: format!(
-            "\"{name}\" is not the name of a workflow. For {WORKFLOWS_FOLDER}/release.md it is \"release\". Files in \
+            "\"{name}\" is not the name of a workflow or a plan. For {WORKFLOWS_FOLDER}/release.md it is \"release\". Files in \
              folders below that one are not found."
         ),
         facts: Vec::new(),

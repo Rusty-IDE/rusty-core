@@ -36,6 +36,23 @@ async fn what_tools_ask_the_small_model_counts() {
         cost: Some(Cost(5)),
         ..Usage::default()
     };
+    let asked = events
+        .iter()
+        .position(|event| {
+            matches!(event,
+                RunEvent::SmartToolAsked { model, .. } if model == "test/small"
+            )
+        })
+        .expect("the request to the small model was saved");
+    let RunEvent::SmartToolAsked { call, .. } = &events[asked] else {
+        unreachable!();
+    };
+    assert!(events[..asked].iter().any(|event| matches!(event,
+        RunEvent::ToolDecided { call: decided, .. } if decided == call
+    )));
+    assert!(events[asked + 1..].iter().any(|event| matches!(event,
+        RunEvent::ToolFinished { call: finished, .. } if finished == call
+    )));
     assert!(events.contains(&RunEvent::ToolsAskedModel { usage }));
     assert_eq!(bench.saved::<i64>("cost_millionths"), 5);
 }
@@ -52,7 +69,10 @@ async fn a_tool_that_may_not_ask_the_small_model_looks_for_words() {
         ..SmartTools::default()
     };
     let request = request("find it").small_model(named("test", "small"));
-    bench.run(request.smart_tools(not_searching)).await;
+    let events = bench.run(request.smart_tools(not_searching)).await;
+    assert!(!events
+        .iter()
+        .any(|event| matches!(event, RunEvent::SmartToolAsked { .. })));
     let asked = bench.script.asked.lock().expect("no crash holds it");
     assert!(!asked.contains(&"small".into()), "{asked:?}");
 }

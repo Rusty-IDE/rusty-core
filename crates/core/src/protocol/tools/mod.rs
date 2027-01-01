@@ -13,7 +13,8 @@ pub use fact::{
     CaseStatus, CheckCovers, CheckRanResult, Fact, FilePart, FileVersion, GuidelineSeverity,
 };
 pub use job::{
-    Job, JobId, JobInfo, JobKind, JobResult, JobStatus, JobWork, Jobs, UnknownJob, LONGEST_JOB_WAIT,
+    Job, JobId, JobInfo, JobInput, JobKind, JobResult, JobStatus, JobWork, Jobs, UnknownJob,
+    LONGEST_JOB_WAIT,
 };
 pub use mcp::{McpConnection, McpServer, OfferedTool};
 pub use sub_agents::{AgentAnswer, AgentNotStarted, SubAgents, START_AGENT};

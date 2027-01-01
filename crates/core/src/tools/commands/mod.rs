@@ -2,10 +2,12 @@
 //!
 //! Tools see only [`Commands`]. `asking_commands.rs` asks, `risk.rs` rates, and `local_commands.rs` starts the program.
 //! `running_command.rs` follows it until it ends. `talk.rs` is for a program that stays open and gets lines, and
-//! `debuggers.rs` knows the usual ones of that kind. `installed.rs` looks whether a program is there.
+//! `debuggers.rs` knows the usual ones of that kind. `installed.rs` looks whether a program is there, and
+//! `copies.rs` says where copies of a project are.
 
 mod asking_commands;
 mod build_turns;
+mod copies;
 mod debuggers;
 mod installed;
 mod interface;
@@ -19,6 +21,7 @@ mod talk;
 mod tests;
 
 pub use asking_commands::AskingCommands;
+pub(crate) use copies::COPIES;
 pub use debuggers::{debugger_of, Debugger};
 pub(crate) use installed::is_installed;
 pub use interface::{CommandEnd, CommandError, CommandResult, Commands};

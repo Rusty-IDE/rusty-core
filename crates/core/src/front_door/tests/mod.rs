@@ -8,8 +8,10 @@ mod code_not_worse;
 mod ending;
 mod following;
 mod goals;
+mod lasting_jobs;
 #[cfg(unix)]
 mod mcp;
+mod plans;
 mod replacing;
 mod script;
 mod settling;

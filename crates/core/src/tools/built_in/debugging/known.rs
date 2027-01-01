@@ -6,10 +6,11 @@ use regex::Regex;
 
 use crate::tools::Debugger;
 
-/// What a debugger prints when it waits for a line, at the end of its output. The last two are of `jdb`, which names the
-/// thread that stands still, such as `main[1] `.
+/// What a debugger prints when it waits for a line, at the end of its output. The one with a
+/// number is of `jdb`, which names the thread that stands still, such as `main[1] `.
 static PROMPT: LazyLock<Regex> = LazyLock::new(|| {
-    let prompt = r"(?:debug> |\((?:Pdb|gdb|lldb|dlv)\) |(?:^|\n)(?:> )+|(?:^|\n)[^\n]*\[\d+\] )$";
+    let prompt =
+        r"(?:debug> |prompt> |\((?:Pdb|gdb|lldb|dlv)\) |(?:^|\n)(?:> )+|(?:^|\n)[^\n]*\[\d+\] )$";
     Regex::new(prompt).unwrap_or_else(|error| unreachable!("{error}"))
 });
 
@@ -18,13 +19,20 @@ static PROMPT: LazyLock<Regex> = LazyLock::new(|| {
 /// Some debuggers print their prompt while the program runs. So from those, a prompt alone is no answer.
 pub(super) fn has_answered(debugger: Option<Debugger>, printed: &str) -> bool {
     match debugger {
-        // We do not know how it asks for the next line.
-        None => !printed.is_empty(),
+        // We do not know how it asks for the next line, or it asks only in a terminal.
+        None | Some(Debugger::Netcoredbg | Debugger::Rdbg) => !printed.is_empty(),
         Some(Debugger::Jdb | Debugger::Node | Debugger::Lldb) => {
             is_ready(printed) && !only_prompts(printed)
         }
-        Some(Debugger::Pdb | Debugger::Gdb | Debugger::Delve) => is_ready(printed),
+        Some(Debugger::Pdb | Debugger::Gdb | Debugger::Delve | Debugger::Phpdbg) => {
+            is_ready(printed)
+        }
     }
+}
+
+/// Whether it may say nothing before it gets its first line.
+pub(super) fn may_open_silently(debugger: Option<Debugger>) -> bool {
+    matches!(debugger, None | Some(Debugger::Netcoredbg | Debugger::Rdbg))
 }
 
 fn is_ready(printed: &str) -> bool {
@@ -38,6 +46,17 @@ fn only_prompts(printed: &str) -> bool {
         .trim()
         .is_empty()
 }
+
+const NETCOREDBG: &str = "netcoredbg, opened with --interpreter=cli -- dotnet bin/Debug/net9.0/app.dll: break Cart.cs:42 if total < 0 | \
+     run | continue | next | step | finish | bt | print total | info threads | catch. It stops at the entry of \
+     the program first. Build with the Debug configuration. What it prints about threads and libraries is no stop.";
+
+const PHPDBG: &str = "phpdbg, opened with -q cart.php: break cart.php:42 | break shop\\Cart::total | break if $total < 0 | run | \
+     continue | next | step | finish | back | info vars | ev $total";
+
+const RDBG: &str = "rdbg: it stops before the first line. break cart.rb:42 | break cart.rb:42 if: total < 0 | catch NoMethodError | \
+     continue | next | step | finish | backtrace | info locals | p total. It comes with Ruby 3.1, and open it with \
+     --no-color.";
 
 /// Its most useful commands, for the model.
 pub(super) fn commands_of(debugger: Debugger) -> &'static str {
@@ -68,5 +87,8 @@ pub(super) fn commands_of(debugger: Debugger) -> &'static str {
             "lldb: breakpoint set -f cart.c -l 42 -c 'total < 0' | run | bt | frame variable | expression total | next | \
              step | finish | continue | thread list | memory read address"
         }
+        Debugger::Netcoredbg => NETCOREDBG,
+        Debugger::Phpdbg => PHPDBG,
+        Debugger::Rdbg => RDBG,
     }
 }

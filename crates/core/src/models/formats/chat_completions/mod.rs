@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// The field of the models that want their shown thinking back.
-const OPEN_THINKING: &str = "reasoning_content";
+pub const OPEN_THINKING: &str = "reasoning_content";
 
 /// The thinking of one reply.
 #[derive(Debug, Default, Serialize, Deserialize)]

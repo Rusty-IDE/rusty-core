@@ -1,10 +1,10 @@
 //! The files and commands the tools of one run work with.
 
-use std::{ffi::OsString, path::Path, sync::Arc};
+use std::{env, ffi::OsString, path::Path, sync::Arc};
 
 use super::{
-    AskingCommands, AskingFiles, ChatChanges, Commands, DiskFiles, FileError, Files, LocalCommands,
-    OpenChanges, RecordingCommands, RecordingFiles,
+    AskingCommands, AskingFiles, ChatChanges, Commands, DiskFiles, FileError, Files, Libraries,
+    LocalCommands, OpenChanges, RecordingCommands, RecordingFiles, WithLibraries,
 };
 use crate::protocol::{Approver, ConversationId, EntryNumber, Mode};
 
@@ -34,6 +34,7 @@ pub struct Workspace {
 pub struct WorkspaceFolder {
     folder: Arc<Path>,
     files: DiskFiles,
+    libraries: Arc<Libraries>,
     commands: Arc<LocalCommands>,
 }
 
@@ -43,7 +44,11 @@ impl WorkspaceFolder {
         let files = DiskFiles::new(folder)?;
         // Programs print the real path, also when the project was opened through a link.
         let folder = folder.canonicalize().unwrap_or_else(|_| folder.into());
+        let home = env::home_dir().unwrap_or_default();
         Ok(Self {
+            libraries: Arc::new(Libraries::new(files.clone(), home, |name| {
+                env::var_os(name)
+            })),
             commands: Arc::new(LocalCommands::new(folder.clone(), search_path)),
             files,
             folder: folder.into(),
@@ -75,7 +80,7 @@ impl WorkspaceFolder {
         match mode {
             Mode::Virtual if attempt.is_untouched() => Ok(Workspace {
                 folder,
-                files: Arc::new(virtual_files.clone()),
+                files: self.with_libraries(virtual_files.clone()),
                 commands: None,
                 search_path,
                 changes: OpenChanges::Drafts(virtual_files),
@@ -91,13 +96,17 @@ impl WorkspaceFolder {
                 let commands = RecordingCommands::new(self.commands.clone(), attempt.clone());
                 Ok(Workspace {
                     folder,
-                    files: Arc::new(AskingFiles::new(Arc::new(files), approver.clone())),
+                    files: self.with_libraries(AskingFiles::new(Arc::new(files), approver.clone())),
                     commands: Some(Arc::new(AskingCommands::new(Arc::new(commands), approver))),
                     search_path,
                     changes: OpenChanges::Real(attempt),
                 })
             }
         }
+    }
+
+    fn with_libraries(&self, files: impl Files + 'static) -> Arc<dyn Files> {
+        Arc::new(WithLibraries::new(Arc::new(files), self.libraries.clone()))
     }
 
     /// A program that works in the project, not started yet. Only for MCP servers, which the user set up: nobody is asked

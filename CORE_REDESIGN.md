@@ -105,7 +105,17 @@ Code sketches show the intended shape. Names and signatures may change once they
 | Approval comes first, then the wait for another build | Agreed |
 | A command that is stopped gets 2 seconds to clean up; no output is written to log files | Agreed |
 | Long command output is shortened by rules: any output, tests, cargo, Git changes and commits, lists of files and found lines, and what package managers, build tools, containers and Terraform say beside the matter. The full output stays readable in its chat until the app closes | Agreed |
-| A command can run in the background; its result comes by itself, so no tool waits for it | Built, to be confirmed |
+| A command can run in the background; its result comes by itself, so no tool waits for its end | Built, to be confirmed |
+| A job can go on after the answer (`goes_on`). It belongs to the chat, has no time limit, and ends with the app. The next run reads its result | Agreed |
+| `background_job` waits for a text or an open port, at most 10 minutes, and types lines into a program. The user is asked about each line | Built, to be confirmed |
+| `run_check` also corrects format and lint and installs what the project needs. These say DONE, and prove nothing about the code | Built, to be confirmed |
+| `run_app` starts an app, waits until it is ready and sends it requests, only to this computer. Every skill has it, because `build` is the usual one and needs it | Built, to be confirmed |
+| `repeat` runs a command up to 1000 times and says how often it failed, and how many passes prove a correction. It can compare two | Built, to be confirmed |
+| `find_commit` finds the commit that broke something, in a copy of the repository. Both ends are tried first | Built, to be confirmed |
+| `read_log` reads logs of any size and shows each kind of error once | Built, to be confirmed |
+| `profile` shows where time and memory go, with the profiler of each language. `profilers.toml` describes them | Built, to be confirmed |
+| A yes to a command counts for the whole tool call. Nobody is asked when Git moves a copy of ours to another commit | Built, to be confirmed |
+| `library:NAME/…` is a path into the source of a library, in the version of the lock file. It can only be read, and nobody is asked | Built, to be confirmed |
 | Calls that only read files run together; anything else runs alone and in order | Agreed |
 | IDE tools move into the core one at a time: files and commands, checks and `apply_changes`, the rest | Agreed |
 | Pause lets the current step finish, then holds | Agreed |
@@ -124,7 +134,7 @@ Code sketches show the intended shape. Names and signatures may change once they
 | Changes of virtual mode are saved beside the chat until the user keeps or undoes them, also after a finished run | Agreed, built |
 | A chat with open changes cannot switch between virtual mode and the others. The user decides first. Changes of a finished run are not in the way | Agreed, built |
 | The model no longer sees an undone run, only a short note about it. The user can still read all of it | Agreed |
-| A model call is tried 3 times. A wait of more than 60 seconds ends the run and names the time | Agreed |
+| A model call is tried 3 times, and for about a day while a plan is built. A wait of more than 60 seconds ends the run and names the time | Agreed |
 | Codex needs no downloaded program, only for signing in | Agreed, tried for real |
 | The core signs in to subscriptions, starting with Copilot; an app only shows the code and keeps the tokens | Agreed, built |
 | Tools are created before the gate; one that does not say that it starts commands never can | Agreed, built |
@@ -137,6 +147,7 @@ Code sketches show the intended shape. Names and signatures may change once they
 | A goal is one long run, and a reviewer decides when it is reached. This replaces "goals stay above the loop; each pass is a normal run" | Agreed, built, 2026-12-29 |
 | The base prompt and the skills tell the agent when to use helpers | Agreed, built, 2026-12-29 |
 | A new kind of workflow: one Markdown file that says what must be true, and leaves open how. All steps share one chat | Built, 2026-12-29 |
+| Very large work begins with a plan: a file of the same form in `.rusty/plans`, whose steps are milestones. The agent writes it, and only the user can start it | Agreed, built, 2027-01-01 |
 | No guides. The model opens a skill itself, with one tool, when the work changes; it replaces the open one | Agreed, 2026-12-28 |
 | Auto picks one model for each message, which stays for the whole run. It is not asked again when a run is stuck. This replaces "the same chooser is asked again" | Agreed, built, 2026-12-29 |
 | Skills are Markdown files; `build` is reserved; no preferred model and no permissions | Agreed |
@@ -510,7 +521,9 @@ within 1% in 95 of 100 cases.
 **What it does.** Runs everything the model can do. The basic tools (read, search, edit, command) are
 in `core/src/tools` from the start. The specialised tools are used through an adapter until they move in.
 
-**State it owns.** None in most tools. Background jobs belong to a run and end with it. The full output of commands is
+**State it owns.** None in most tools. Background jobs belong to a run and end with it, except those that go on, which `LastingJobs` keeps for each
+chat until the app closes. While one works nothing can be undone, and what it changes in files after its run has ended counts as
+changed by someone else. A program that goes on or takes input takes no turn with builds. The full output of commands is
 kept in memory for each chat until the app closes.
 
 ```rust
@@ -668,7 +681,7 @@ core/src/models/
     copilot/       the same, with addresses.rs (GitHub or a company) and data_format.rs (which of the three)
                    login.rs (what is special to GitHub), old_sign_in.rs (from the old core)
     with_key/      one KeyProvider for all; one file for what each does differently: openrouter, opencode,
-                   openai, anthropic, mistral, own_server
+                   openai, anthropic, mistral, deepseek, qwen, own_server
   signing_in/      login.rs and device_login.rs: the first sign-in, with a code in the browser
                    token_sign_in.rs: tokens that end and are renewed, the same for both
                    key_sign_in.rs: a plain key
@@ -835,7 +848,29 @@ protocol, was four times as long and knew neither. A tracer gets no tool: `run_c
 `frida-trace`. 5. `read_program_file` for `investigation` (built 2026-12-29). It decodes programs in the
 app with libraries, where the old one started `objdump`, and it has no way back to C code, because that needs Ghidra.
 6. `workflow-author`, which writes the new workflow files (built 2026-12-29). 7. `infrastructure` with `infra_map` and
-`read_plan` (built 2026-12-30). 8. `spec` (built 2026-12-30).
+`read_plan` (built 2026-12-30). 8. Four for specs, see below (built 2026-12-30 as one, divided
+2027-01-01). 9. `long-task`, for work of minutes or hours that goes on after
+the answer (built 2027-01-01). 10. `setup`, which makes a project run on this computer, and `upgrade`, which brings it to newer
+versions in small steps (built 2027-01-01). 11. `long-build`, which writes the plan for very large work, see [Plans](#plans) (built
+2027-01-01).
+
+12. Finding problems (built 2027-01-01): `performance` and `review`, and for `investigation`, `fix` and `performance`
+the tools `repeat`, `find_commit`, `read_log` and `profile`. The debugger also knows .NET, PHP and Ruby.
+
+**Finding problems.** Each tool does what a model does badly with single commands: count, search in halves, read a million lines,
+start a profiler with the right options.
+- *Luck is no proof.* After failures, `repeat` says how many passes in a row are needed until a correction can be believed: with 95 %
+  certainty, `ln(0.05) / ln(1 - rate)`. When nothing failed, it says which rate may still be hidden.
+- *The search in the history asks both ends first.* A test that fails for another reason, such as a missing setting, would
+  otherwise name an innocent commit. Git itself chooses the next commit, because it knows branches.
+- *`read_log` puts numbers and ids aside,* so that the same error of two requests is one. A stack belongs to its line.
+- *A debugger that says nothing when it opens gets its first line after 3 seconds.* `netcoredbg` asks for lines only in a
+  terminal.
+- *`review` and `performance` are instructions.* Review has no tool: Git, the checks and helpers are enough.
+
+Known weaknesses: the debuggers of .NET, PHP and Ruby and the profilers of .NET, Ruby, Go and Linux were written from their documents
+and source, and never tried with the real programs. PHP has no profiler here. A server that runs already is measured with its
+own tools, which the skill names.
 
 **Infrastructure.** The skill looks first and applies nothing unasked. `infra_map` shows what is applied by itself, which modules are
 shared and by whom, and in which order units of Terragrunt run. The app answers it. `read_plan` reads a saved plan of Terraform and
@@ -843,11 +878,22 @@ puts what would be lost first, with the setting that causes it. Terraform marks 
 taken out, and so is a setting whose name sounds like one. The checks do not run `terraform test`, because that makes real
 resources. "Apply nothing" is an instruction and not a lock: the mode decides about commands, and in Auto mode nobody is asked.
 
-**Specs.** The skill `spec` works on a change that is written down first: spec, design, tasks, building, archive, one step for each
-request. Its files have the form of the old core, so changes begun there go on. It is one skill, because all steps read and
-write the same files, and it needs no tools of its own. It is in no way of working, and its description says that an ordinary
-request is not for it: specs are for those who want them. The old core checked the tasks with code, for example that each
-criterion is named. Now this is an instruction, and the reviewer of a goal compares the project with the spec.
+**Specs.** Four skills work on a change that is written down first, one for each step: `spec-write`, `spec-design`, `spec-build` and
+`spec-archive`. Until 2027-01-01 it was one skill without tools. Each step has a tool now, because a part of each is counting, comparing and
+moving, which a model does not do reliably:
+
+| Skill | Tool | What it takes over |
+|---|---|---|
+| `spec-write` | `check_spec` | Headings, numbers, criteria without WHEN and THEN, names that the capabilities do not have |
+| `spec-design` | `check_tasks` | Criteria without a task, files that do not exist, tasks without a check, a wrong order |
+| `spec-build` | `finish_task` | Runs the check of a task and ticks it. So a ticked task passed its check |
+| `spec-archive` | `archive_change` | Moves the requirements into the capabilities and the folder into the archive, all of it or nothing |
+
+The first two only report. They tell mistakes from hints, so that nobody has to work around a rule. `archive_change` refuses while a task is open
+or a criterion is not met, unless the user agreed. The agent passes on what they said, and nothing proves it. What the files mean is in
+`crates/core/src/specs`, and an app uses the same code to show them. They have the form of the old core, so changes begun there go on. A chat that
+still has the skill `spec` goes on with `spec-build`. The four are in no way of working, and their descriptions say that an ordinary request is not for
+them: specs are for those who want them.
 
 **Investigations.** The skill finds the cause and does not correct it. The case file has five steps: open, claim,
 evidence, finish and pause. The files in `.rusty/investigations` have the form of the old core, so old cases go on and
@@ -947,6 +993,9 @@ reached, and one run works on it.
 3. Then a reviewer compares the project with the goal. It is a sub-agent that can only read. It gets the goal and every
    message of the user since, the changed files, the last result of each check, the task list with what was cancelled, the
    last review, and the answer of the agent as a claim.
+   It also gets the last results of the checks and commands, which it cannot run itself, each with the files that changed since. The
+   first version heard only of `run_check` and called a result old after any change. A build on 2027-01-01 was finished, but could
+   not end: it ran `cargo test` as a command and wrote the result into a document.
 4. It decides:
 
 | Verdict | What happens |
@@ -1133,6 +1182,43 @@ belong to a release that must not happen yet. It cannot know whether a proof is 
 
 **Order of building.** 1. The core (built 2026-12-29). 2. The IDE: choose a workflow, see its steps, answer `ask me`
 (built 2026-12-29). 3. `workflow-author` (built 2026-12-29). The old workflows and their canvas stay as they are.
+
+### Plans
+
+A plan is for work that takes an agent hours, such as a new product or a feature across several projects. One chat is too short for
+it: what was decided in the first hour is gone in the third, and a mistake is noticed only at the end. So the work is written down
+first, in `.rusty/plans/NAME.md`: what is there at the end, what is not part of it, what is decided and why, and the milestones.
+
+- **It has the form of a workflow,** and the same engine goes through it: one milestone after the other, each proven by commands that
+  the core runs. We did not build a second one, because it would do the same. Only the texts for the model differ.
+- **The skill `long-build` writes it,** best with a large model. It makes the large decisions, puts what is uncertain first, and
+  builds nothing.
+- **Starting it is the approval.** Only the user can. What the file said then is what counts, so the agent cannot make a milestone
+  easier while it builds.
+- **The name of a plan begins with `plans/`.** A workflow with the same name is never started by mistake.
+
+- **Each milestone begins fresh.** The next one gets the plan, the reports of those before and all that the user said. The rest of the
+  conversation stays in the chat for the user, and no longer goes to the model. No model writes this hand-over, so it costs nothing.
+- **Each milestone is reviewed** by an agent that did not build it. What it finds goes back. After three times the user decides.
+- **The user can go back to the end of each milestone.** The files are as they were then, and the agent goes on from there.
+- **It waits for the network.** While a plan is built, a call to a model is tried again for about a day, with at most five minutes in
+  between. Other work tells the user after seconds, because they are waiting. The reviewers of a plan wait as long: a review that gave
+  up would let a milestone pass.
+- **The app goes on after everything else.** The core cannot know that an app was started again, so it only says how a run ended, and
+  the chat has all that the next run needs.
+- **Another model can review.** `Recipe::reviewer` judges milestones and goals. When it cannot be used, the model that builds does it.
+  Planning and building are chats of their own, so the app picks their models.
+- **Specified changes are built like this, too.** The app makes the plan from `tasks.md`: each phase with open tasks is a milestone, the
+  checks of its tasks prove it, and the last milestone goes through every criterion. Before, a goal did this in one piece. With 250
+  calls in one conversation it became slow and never came to an end. Goals stay for all other work.
+
+**What is weak:** when a plan turns out wrong, its file is changed and started again from the first milestone. What is built already
+passes its proofs again. Whether a plan is a good one, only the user can say. An address that never answers looks like a network that is
+gone, so a plan waits a day for it. The chat shows that it waits, and the user can stop it.
+
+**Order of building.** 1. The written plan (built 2027-01-01). 2. Each milestone with a fresh context, and a review and a place to go
+back to after it, also for specified changes (built 2027-01-01). 3. Going on after a crash or a long failure of the network, models of their own for planning, building and reviewing,
+and a tab that shows how far it is (built 2027-01-01).
 
 ## Decisions visible in the code
 

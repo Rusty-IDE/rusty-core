@@ -18,6 +18,5 @@ mod noise;
 mod shorten;
 mod test_runs;
 
-pub(in super::super) use any_output::as_on_screen;
-pub(super) use any_output::line_cut;
+pub(in super::super) use any_output::{as_on_screen, line_cut};
 pub(in super::super) use shorten::shorten;

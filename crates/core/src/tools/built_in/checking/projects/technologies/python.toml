@@ -16,6 +16,22 @@ format = [
   { when = ["ruff", "ruff.toml", ".ruff.toml"], run = ["python3", "-m", "ruff", "format", "--check", "."] },
   { when = ["black"], run = ["python3", "-m", "black", "--check", "."] },
 ]
+fix_lint = [
+  { when = ["ruff", "ruff.toml", ".ruff.toml"], run = ["python3", "-m", "ruff", "check", "--fix", "."] },
+]
+fix_format = [
+  { when = ["ruff", "ruff.toml", ".ruff.toml"], run = ["python3", "-m", "ruff", "format", "."] },
+  { when = ["black"], run = ["python3", "-m", "black", "."] },
+]
+# Pip must not write into the Python of the system, so it refuses without an environment such as `.venv`.
+install = [
+  { when = ["uv.lock", "tool.uv"], run = ["uv", "sync"] },
+  { when = ["poetry.lock", "tool.poetry"], run = ["poetry", "install"] },
+  { when = ["pdm.lock", "tool.pdm"], run = ["pdm", "install"] },
+  { when = ["Pipfile"], run = ["pipenv", "install", "--dev"] },
+  { when = ["requirements.txt"], run = ["python3", "-m", "pip", "--require-virtualenv", "install", "-r", "requirements.txt"] },
+  { run = ["python3", "-m", "pip", "--require-virtualenv", "install", "-e", "."] },
+]
 
 [[program]]
 name = "python3"

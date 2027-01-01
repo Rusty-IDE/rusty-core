@@ -81,3 +81,33 @@ async fn a_server_can_be_seen_and_stopped() {
     let text = bench.read("background_job", json!({ "job": 7 })).await;
     assert!(text.contains("No job runs."), "{text}");
 }
+
+#[tokio::test]
+async fn waiting_ends_with_a_port_or_the_time() {
+    let bench = bench(None);
+    let server = json!({ "program": "serve", "background": "until_stopped" });
+    bench.read("run_command", server).await;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port is free");
+    let port = listener.local_addr().expect("it has one").port();
+    let wait = |port: u16| json!({ "job": 1, "until_port": port, "wait_seconds": 0 });
+    let text = bench.read("background_job", wait(port)).await;
+    let expected = format!("Port {port} accepts connections.\nJob 1 has printed");
+    assert!(text.starts_with(&expected), "{text}");
+    drop(listener);
+    let text = bench.read("background_job", wait(port)).await;
+    let expected = "Waited 0 seconds, and it still goes on.\n";
+    assert!(text.starts_with(expected), "{text}");
+}
+
+#[tokio::test]
+async fn only_a_job_that_takes_input_can_be_typed_into() {
+    let bench = bench(None);
+    let server = json!({ "program": "serve", "background": "until_stopped" });
+    bench.read("run_command", server).await;
+    let line = json!({ "job": 1, "type_line": "yes" });
+    let text = bench.read("background_job", line).await;
+    assert!(text.starts_with("Job 1 takes no input."), "{text}");
+    let now = json!({ "program": "x", "takes_input": true });
+    let text = bench.read("run_command", now).await;
+    assert!(text.contains("together with background"), "{text}");
+}

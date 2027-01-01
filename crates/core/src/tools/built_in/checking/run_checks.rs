@@ -8,7 +8,9 @@ use super::{
     report::{listed, Ended, Report},
 };
 use crate::{
-    protocol::{CheckCovers, Command, CommandLimits, Fact, RunScope, ToolProblem, WorkspacePath},
+    protocol::{
+        CheckCovers, Command, CommandLimits, Fact, Reason, RunScope, ToolProblem, WorkspacePath,
+    },
     tools::{
         built_in::running::{as_on_screen, shorten, shown_output, KeptOutputs},
         CommandEnd, CommandError, CommandResult, Commands, Files, Workspace,
@@ -71,13 +73,7 @@ impl RunChecks {
             let ended = match result {
                 Ok(result) => self.read(check, &result, wanted, scope).await,
                 Err(CommandError::Cancelled) => return Report::stopped(facts),
-                Err(CommandError::Refused(why)) => {
-                    let why = why.map_or_else(String::new, |why| format!(": {}", why.0));
-                    Ended::DidNotRun(
-                        ToolProblem::Refused,
-                        format!("refused{why}. Do not try to reach the same in another way"),
-                    )
-                }
+                Err(CommandError::Refused(why)) => refused(why),
                 Err(CommandError::DidNotStart(why)) => Ended::DidNotRun(
                     ToolProblem::WorkFailed,
                     format!("it could not start: {why}. {MISSING}"),
@@ -86,6 +82,9 @@ impl RunChecks {
             parts.push((check, ended));
         }
         let report = Report::new(chosen, &parts, facts);
+        if !chosen.kind.finds_out() {
+            return report;
+        }
         report.with_fact(|result| Fact::CheckRan {
             name: chosen.kind.name().into(),
             project: chosen.project.clone(),
@@ -119,7 +118,7 @@ impl RunChecks {
             return Ended::NoTestFits;
         }
         if code == 0 {
-            let details = if check.kind == CheckKind::Lint && !output.trim().is_empty() {
+            let details = if may_matter(check.kind) && !output.trim().is_empty() {
                 self.details(check, result, wanted, scope).await
             } else {
                 String::new()
@@ -162,9 +161,14 @@ impl RunChecks {
     }
 }
 
+/// Whether what it printed is worth reading after it ended well: warnings, or what was changed.
+fn may_matter(kind: CheckKind) -> bool {
+    kind == CheckKind::Lint || !kind.finds_out()
+}
+
 /// What to do about a missing program.
 const MISSING: &str =
-    "Install what the project needs, for example with its package manager. Changing code does not \
+    "Install what the project needs, with run_check and the check install or with its package manager. Changing code does not \
                        help";
 
 fn exit_code(end: CommandEnd) -> Option<i32> {
@@ -203,4 +207,12 @@ fn is_missing_program(code: i32, output: &str) -> bool {
     };
     // A project that prints this somewhere in a long output most likely has another problem.
     code == 127 || output.lines().take(3).any(says_it)
+}
+
+fn refused(why: Option<Reason>) -> Ended {
+    let why = why.map_or_else(String::new, |why| format!(": {}", why.0));
+    Ended::DidNotRun(
+        ToolProblem::Refused,
+        format!("refused{why}. Do not try to reach the same in another way"),
+    )
 }

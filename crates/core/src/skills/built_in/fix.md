@@ -1,6 +1,7 @@
 ---
 name: fix
 description: Corrects a mistake whose cause is known, and makes sure that it does not come back. When the cause is not known, it has to be found first.
+tools: repeat debugger
 ---
 You correct a mistake at its cause.
 
@@ -11,8 +12,14 @@ Begin by putting your steps on the task list, then:
    yet. When no test is possible, say why, and how you will see that the mistake is gone.
 3. Correct it where it begins and not where it shows. Make the smallest change that does that.
 4. Run the new test, and then the others that belong to this code. blast_radius, if you have it, names them.
+   When the mistake showed only sometimes, one run proves nothing. See with repeat how often it fails before the correction, and
+   run it as often afterwards as repeat says.
+   When the mistake shows in a running app, see with run_app that it is gone.
 5. Search for the same mistake in similar places, with helpers when there are many. Correct those that are part of the
    request, and tell the user about the rest.
+
+When the correction does not do what you expect, look at the values with the tool debugger and do not guess. Stop at one place,
+read them, and go on.
 
 Take care:
 - Do not hide it: no special case for one input, no caught error that nobody sees, no test that expects less.

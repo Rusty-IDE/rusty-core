@@ -19,12 +19,12 @@ use crate::{
     gate::ParentRun,
     protocol::{
         AgentAnswer, AgentNotStarted, Clock, ContextDraft, ContextName, ConversationId, Limits,
-        MessagePart, ModelChoice, Reason, RunEvent, RunId, RunOutcome, RunScope, SavedEvent,
-        Sequence, StoreError, SubAgents, UsageMeter, UserMessage,
+        MessagePart, ModelChoice, ModelRef, Reason, RunEvent, RunId, RunOutcome, RunScope,
+        SavedEvent, Sequence, StoreError, SubAgents, UsageMeter, UserMessage,
     },
     recipe::{Recipe, RecipeBuilder, WantedTools},
     run::{what_is_left, RunEnd},
-    tools::Workspace,
+    tools::{LastingJobs, Workspace},
 };
 
 /// How many work at the same time. The others wait for a place.
@@ -69,16 +69,52 @@ impl StartedAgents {
         })
     }
 
-    async fn start(&self, task: String, scope: &RunScope) -> Result<RunEnd, StartError> {
+    /// Waits for a place, and for the answer. `model` is another one than that of the run.
+    async fn answer(
+        &self,
+        task: String,
+        model: Option<&ModelRef>,
+        scope: &RunScope,
+    ) -> Result<AgentAnswer, AgentNotStarted> {
+        let _place = self.places.acquire().await;
+        if scope.cancel.is_cancelled() {
+            return Ok(AgentAnswer {
+                outcome: RunOutcome::Cancelled,
+                text: String::new(),
+            });
+        }
+        let end = self.start(task, model, scope).await.map_err(not_started)?;
+        Ok(AgentAnswer {
+            outcome: end.outcome,
+            text: end.answer,
+        })
+    }
+
+    async fn start(
+        &self,
+        task: String,
+        model: Option<&ModelRef>,
+        scope: &RunScope,
+    ) -> Result<RunEnd, StartError> {
         let events = self.core.events.read(scope.run, Sequence(0)).await?;
-        let request = self.request_for(task.clone(), scope.run, &events);
+        let models = match model {
+            Some(model) => ModelChoice::One(model.clone()),
+            None => self.models(&events),
+        };
+        let request = self.request_for(task.clone(), scope.run, models);
         let taken_over = TakenOver {
             parent: self.parent(&events)?,
             workspace: self.workspace.clone(),
         };
         // It is stopped with the call that started it, and its clock stands still when that of the run does.
         let cancel = scope.cancel.child_token();
-        let connections = Connections::stopped_by(cancel, request.conversation, self.clock.clone());
+        let connections = Connections::stopped_by(
+            cancel,
+            request.conversation,
+            self.clock.clone(),
+            // It only reads, so it starts none.
+            LastingJobs::default(),
+        );
         let (run, conversation) = (connections.scope.run, request.conversation);
         let prepared = prepare(request, Some(taken_over), connections, &self.core);
         let (ready, lease, _) = prepared.await?;
@@ -102,8 +138,14 @@ impl StartedAgents {
         Ok(end)
     }
 
-    /// The model that works on the parent, also when Auto picked it, and the same words of the app. What else is taken over is up to the gatekeeper.
-    fn request_for(&self, task: String, parent: RunId, events: &[SavedEvent]) -> Recipe {
+    /// The model that works on the run, also when Auto picked it.
+    fn models(&self, events: &[SavedEvent]) -> ModelChoice {
+        let picked = picked_in(events).map(|pick| ModelChoice::One(pick.model.clone()));
+        picked.unwrap_or_else(|| self.request.models.clone())
+    }
+
+    /// With the same words of the app. What else is taken over is up to the gatekeeper.
+    fn request_for(&self, task: String, parent: RunId, models: ModelChoice) -> Recipe {
         let message = UserMessage {
             parts: vec![MessagePart::Text(task)],
         };
@@ -112,8 +154,6 @@ impl StartedAgents {
             parts: self.request.context.parts.clone(),
         };
         let conversation = ConversationId(Uuid::new_v4());
-        let picked = picked_in(events).map(|pick| ModelChoice::One(pick.model.clone()));
-        let models = picked.unwrap_or_else(|| self.request.models.clone());
         let request = RecipeBuilder::new(conversation, message, models, WantedTools::Usual)
             .context(context)
             .secrets(self.request.secrets)
@@ -151,18 +191,22 @@ impl StartedAgents {
 #[async_trait]
 impl SubAgents for StartedAgents {
     async fn run(&self, task: String, scope: &RunScope) -> Result<AgentAnswer, AgentNotStarted> {
-        let _place = self.places.acquire().await;
-        if scope.cancel.is_cancelled() {
-            return Ok(AgentAnswer {
-                outcome: RunOutcome::Cancelled,
-                text: String::new(),
+        self.answer(task, None, scope).await
+    }
+
+    /// When the model for reviews cannot be used, that of the run judges. Otherwise nobody would.
+    async fn review(&self, task: String, scope: &RunScope) -> Result<AgentAnswer, AgentNotStarted> {
+        if let Some(reviewer) = &self.request.reviewer {
+            let answer = self.answer(task.clone(), Some(reviewer), scope).await;
+            let works = answer.as_ref().is_ok_and(|answer| {
+                let outcome = &answer.outcome;
+                !matches!(outcome, RunOutcome::Failed(_) | RunOutcome::UsedUp { .. })
             });
+            if works {
+                return answer;
+            }
         }
-        let end = self.start(task, scope).await.map_err(not_started)?;
-        Ok(AgentAnswer {
-            outcome: end.outcome,
-            text: end.answer,
-        })
+        self.run(task, scope).await
     }
 }
 

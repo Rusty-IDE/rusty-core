@@ -40,6 +40,17 @@ fn names(kind: CheckKind, list: TaskList) -> &'static [&'static str] {
             "check-format",
             "prettier:check",
         ],
+        CheckKind::FixLint => &["lint:fix", "lint-fix", "fix:lint", "fix"],
+        CheckKind::FixFormat => &[
+            "format:fix",
+            "format:write",
+            "prettier:write",
+            "format",
+            "fmt",
+        ],
+        // A package manager runs a script `install` by itself. `make install` puts the product into the system.
+        CheckKind::Install if is_json => &[],
+        CheckKind::Install => &["deps", "dependencies"],
     }
 }
 

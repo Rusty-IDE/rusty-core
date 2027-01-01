@@ -1,6 +1,6 @@
 //! Gives a run the built-in tools.
 
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 use async_trait::async_trait;
 
@@ -10,21 +10,29 @@ use super::{
     check_workflow::CheckWorkflow,
     checking::{AfterChanges, ProjectInfo, RunCheck, RunChecks, SaveChecks},
     debugging::DebuggerTool,
+    finding_commits::FindCommit,
     investigating::CaseFile,
     list_files::ListFiles,
+    profiling::Profile,
     reading::ReadFile,
+    reading_logs::ReadLog,
     reading_plans::ReadPlan,
     reading_programs::ReadProgramFile,
+    repeating::Repeat,
     running::{BackgroundJob, KeptOutputs, ReadOutput, RunCommand},
     searching::SearchCodebase,
+    specifying::{ArchiveChange, CheckSpec, CheckTasks, FinishTask},
     start_agent::StartAgent,
     switch_skill::SwitchSkill,
     task_list::TaskList,
+    trying_apps::RunApp,
     workflow_step::EndStep,
 };
 use crate::{
     protocol::{Jobs, RunScope, Tool},
-    tools::{Commands, Files, SmallModel, ToolEnvironment, ToolSource, ToolSourceError, Typed},
+    tools::{
+        Commands, Files, SmallModel, ToolEnvironment, ToolSource, ToolSourceError, Typed, Workspace,
+    },
 };
 
 /// The tools of this folder.
@@ -48,14 +56,10 @@ impl ToolSource for BuiltInTools {
         tools.push(Arc::new(Typed::new(read_output)));
         tools.push(Arc::new(Typed::new(SwitchSkill::new(environment))));
         tools.push(Arc::new(Typed::new(TaskList)));
-        let case_file = CaseFile::new(environment.workspace.folder.clone());
-        tools.push(Arc::new(Typed::new(case_file)));
-        let read_program_file = ReadProgramFile::new(environment.workspace.folder.clone());
-        tools.push(Arc::new(Typed::new(read_program_file)));
-        let read_plan = ReadPlan::new(environment.workspace.folder.clone());
-        tools.push(Arc::new(Typed::new(read_plan)));
+        tools.extend(reading_tools(&environment.workspace.folder, outputs));
         let check_workflow = CheckWorkflow::new(environment.workspace.clone());
         tools.push(Arc::new(Typed::new(check_workflow)));
+        tools.extend(spec_tools(&environment.workspace));
         let start_agent = StartAgent(environment.sub_agents.clone());
         tools.push(Arc::new(Typed::new(start_agent)));
         if environment.user.can_answer() {
@@ -64,8 +68,12 @@ impl ToolSource for BuiltInTools {
         }
         if let Some(commands) = &environment.workspace.commands {
             tools.extend(command_tools(commands, outputs, jobs));
+            let project = environment.workspace.folder.clone();
+            tools.extend(finding_tools(project, commands, outputs, jobs));
+            let finish_task = FinishTask::new(&environment.workspace, commands, outputs);
+            tools.push(Arc::new(Typed::new(finish_task)));
             if let Some(work) = &environment.workflow {
-                let end_step = EndStep::new(work, commands.clone(), outputs.clone());
+                let end_step = EndStep::new(work, commands.clone(), environment);
                 tools.push(Arc::new(Typed::new(end_step)));
             }
         }
@@ -96,6 +104,25 @@ pub(super) fn file_tools(
     ]
 }
 
+/// Those of the skills that find something out, without starting a program. Always in this order.
+fn reading_tools(project: &Arc<Path>, outputs: &Arc<KeptOutputs>) -> Vec<Arc<dyn Tool>> {
+    vec![
+        Arc::new(Typed::new(CaseFile::new(project.clone()))),
+        Arc::new(Typed::new(ReadProgramFile::new(project.clone()))),
+        Arc::new(Typed::new(ReadLog::new(project.clone(), outputs.clone()))),
+        Arc::new(Typed::new(ReadPlan::new(project.clone()))),
+    ]
+}
+
+/// Those of the skills for specs, always in this order. The one that finishes tasks needs commands.
+fn spec_tools(workspace: &Workspace) -> Vec<Arc<dyn Tool>> {
+    vec![
+        Arc::new(Typed::new(CheckSpec::new(workspace.clone()))),
+        Arc::new(Typed::new(CheckTasks::new(workspace.clone()))),
+        Arc::new(Typed::new(ArchiveChange::new(workspace.clone()))),
+    ]
+}
+
 /// The tools for commands, always in this order.
 pub(super) fn command_tools(
     commands: &Arc<dyn Commands>,
@@ -104,10 +131,29 @@ pub(super) fn command_tools(
 ) -> Vec<Arc<dyn Tool>> {
     let run_command = RunCommand::new(commands.clone(), outputs.clone(), jobs.clone());
     let debugger = DebuggerTool::new(commands.clone(), outputs.clone(), jobs.clone());
+    let run_app = RunApp::new(commands.clone(), outputs.clone(), jobs.clone());
     vec![
         Arc::new(Typed::new(run_command)),
         Arc::new(Typed::new(BackgroundJob::new(jobs.clone()))),
         Arc::new(Typed::new(debugger)),
+        Arc::new(Typed::new(run_app)),
+    ]
+}
+
+/// Those that find the cause of a problem, always in this order.
+fn finding_tools(
+    project: Arc<Path>,
+    commands: &Arc<dyn Commands>,
+    outputs: &Arc<KeptOutputs>,
+    jobs: &Arc<dyn Jobs>,
+) -> Vec<Arc<dyn Tool>> {
+    let repeat = Repeat::new(commands.clone(), outputs.clone(), jobs.clone());
+    let find_commit = FindCommit::new(project, commands.clone(), outputs.clone(), jobs.clone());
+    let profile = Profile::new(commands.clone(), outputs.clone());
+    vec![
+        Arc::new(Typed::new(repeat)),
+        Arc::new(Typed::new(find_commit)),
+        Arc::new(Typed::new(profile)),
     ]
 }
 

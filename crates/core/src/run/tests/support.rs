@@ -57,7 +57,11 @@ pub fn bench() -> Bench {
     let (ended, from_jobs) = mpsc::channel(10);
     Bench {
         pass: pass(model_ref()),
-        jobs: Arc::new(BackgroundJobs::new(scope.clone(), ended)),
+        jobs: Arc::new(BackgroundJobs::new(
+            scope.clone(),
+            ended,
+            Default::default(),
+        )),
         chosen_model: model_ref(),
         used_by_tools: Arc::default(),
         used_by_agents: Arc::default(),
@@ -252,6 +256,7 @@ pub fn start_job(
         label: label.into(),
         kind,
         work: Box::new(Waits(ended)),
+        input: None,
     };
     bench.jobs.start(job, &bench.scope);
     note(&bench.log, "job");

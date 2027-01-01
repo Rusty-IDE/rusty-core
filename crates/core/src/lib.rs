@@ -16,7 +16,8 @@
 //! 11. [`mcp`]: connects to outside programs that offer more tools.
 //! 12. [`workflows`]: work that is repeated, with steps the core makes sure of.
 //! 13. [`goals`]: work that goes on until a reviewer says that it is done.
-//! 14. [`storage`]: keeps chats and runs on disk.
+//! 14. [`specs`]: changes that are written down before they are built.
+//! 15. [`storage`]: keeps chats and runs on disk.
 //!
 //! [`protocol`] holds the data and interfaces they share.
 //!
@@ -36,6 +37,7 @@ pub mod recipe;
 pub mod run;
 pub mod session;
 pub mod skills;
+pub mod specs;
 pub mod storage;
 #[cfg(test)]
 mod test_support;

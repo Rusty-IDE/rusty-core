@@ -66,7 +66,7 @@ pub(super) fn long_lines_cut(output: &str) -> String {
 }
 
 /// A line, cut where it gets too long.
-pub(in super::super) fn line_cut(line: &str) -> String {
+pub(in crate::tools::built_in) fn line_cut(line: &str) -> String {
     match line.char_indices().nth(LONGEST_LINE) {
         None => line.into(),
         Some((end, _)) => {

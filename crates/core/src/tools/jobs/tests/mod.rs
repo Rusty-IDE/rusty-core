@@ -68,20 +68,24 @@ fn job(work: Work) -> Job {
         label: "work".into(),
         kind: JobKind::Ends,
         work: Box::new(work),
+        input: None,
     }
 }
 
 fn jobs_of(run: &RunScope) -> (BackgroundJobs, mpsc::Receiver<JobResult>) {
     let (sender, ended) = mpsc::channel(10);
-    (BackgroundJobs::new(run.clone(), sender), ended)
+    (
+        BackgroundJobs::new(run.clone(), sender, Default::default()),
+        ended,
+    )
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_result_arrives_once_and_can_be_read_again() {
     let run = run_scope();
     let (jobs, mut ended) = jobs_of(&run);
-    let first = jobs.start(job(Work::Print(1)), &run);
-    let second = jobs.start(job(Work::UntilStopped), &run);
+    let first = jobs.start(job(Work::Print(1)), &run).job;
+    let second = jobs.start(job(Work::UntilStopped), &run).job;
     assert_eq!((first, second), (JobId(1), JobId(2)));
     let running = |jobs: &BackgroundJobs| -> Vec<u32> {
         jobs.running().iter().map(|info| info.job.0).collect()
@@ -124,8 +128,8 @@ async fn a_job_outlives_its_call_but_not_its_run() {
 async fn stopping_waits_until_the_job_has_ended() {
     let run = run_scope();
     let (jobs, _ended) = jobs_of(&run);
-    let polite = jobs.start(job(Work::UntilStopped), &run);
-    let stubborn = jobs.start(job(Work::Stubborn), &run);
+    let polite = jobs.start(job(Work::UntilStopped), &run).job;
+    let stubborn = jobs.start(job(Work::Stubborn), &run).job;
     for number in [polite, stubborn] {
         assert_eq!(jobs.stop(number).await, Ok(()));
     }
@@ -175,12 +179,13 @@ async fn nothing_goes_on_without_the_run() {
 async fn the_end_of_what_a_job_printed_can_be_read() {
     let (run, mut seen) = watched_run_scope();
     let (jobs, _ended) = jobs_of(&run);
-    let number = jobs.start(job(Work::Print(500)), &run);
+    let number = jobs.start(job(Work::Print(500)), &run).job;
     sleep(Duration::from_secs(1)).await;
-    let Ok(JobStatus::Running { output }) = jobs.status(number).await else {
+    let Ok(JobStatus::Running { output, printed }) = jobs.status(number).await else {
         panic!("it still works")
     };
     assert!(output.ends_with("0499\n"), "{output}");
+    assert_eq!(printed, 50_000);
     assert!(
         (16_000..=32_000).contains(&output.len()),
         "{}",

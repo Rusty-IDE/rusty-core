@@ -13,7 +13,7 @@ use crate::{
     },
     run::Inbox,
     session::RunControls,
-    tools::BackgroundJobs,
+    tools::{BackgroundJobs, LastingJobs},
 };
 
 /// How many updates a reader may fall behind before it has to read the saved ones from the store.
@@ -39,8 +39,8 @@ pub(super) struct Connections {
 
 impl Connections {
     /// Gives the run its id.
-    pub fn new(conversation: ConversationId, clock: Arc<dyn Clock>) -> Self {
-        Self::stopped_by(CancellationToken::new(), conversation, clock)
+    pub fn new(conversation: ConversationId, clock: Arc<dyn Clock>, jobs: LastingJobs) -> Self {
+        Self::stopped_by(CancellationToken::new(), conversation, clock, jobs)
     }
 
     /// The same for a run that something else can stop too.
@@ -48,6 +48,7 @@ impl Connections {
         cancel: CancellationToken,
         conversation: ConversationId,
         clock: Arc<dyn Clock>,
+        jobs: LastingJobs,
     ) -> Self {
         let run = RunId(Uuid::new_v4());
         let (updates, _) = broadcast::channel(UPDATES);
@@ -65,7 +66,7 @@ impl Connections {
         let (ended, from_jobs) = mpsc::channel(INBOX);
         let (outcome, over) = watch::channel(None);
         Self {
-            jobs: Arc::new(BackgroundJobs::new(scope.clone(), ended)),
+            jobs: Arc::new(BackgroundJobs::new(scope.clone(), ended, jobs)),
             scope,
             controls: RunControls {
                 run,

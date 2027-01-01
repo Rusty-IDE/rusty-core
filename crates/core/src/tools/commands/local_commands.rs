@@ -91,6 +91,7 @@ impl Commands for LocalCommands {
         run_to_end(child, command.limits, &output, scope).await
     }
 
+    /// It takes no turn, because one that stays open for hours would hold up every check.
     async fn talk(
         &self,
         command: Command,

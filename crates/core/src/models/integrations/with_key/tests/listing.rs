@@ -3,11 +3,12 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use super::{
-    key, listed, mine, own_server, OwnServer, ANTHROPIC, GO, MISTRAL, OPENAI, OPENROUTER, OWN, ZEN,
+    key, listed, mine, own_server, OwnServer, QwenRegion, ANTHROPIC, CODING_PLAN, DEEPSEEK, GO,
+    MISTRAL, OPENAI, OPENROUTER, OWN, QWEN, TOKEN_PLAN, ZEN,
 };
 use crate::{
     models::{Integration, KeyPlace, KeyProvider},
-    protocol::{Effort, ModelError, ModelName, Tokens},
+    protocol::{Effort, ModelError, ModelInfo, ModelName, Tokens},
     test_support::fake_provider::{locked, FakeProvider},
 };
 
@@ -192,6 +193,102 @@ async fn mistral_and_own_servers_tell_a_little() {
         .all(|model| !model.can.think && model.can.use_tools));
 }
 
+/// The first entry is from DeepSeek's documentation.
+#[tokio::test]
+async fn deepseek_tells_everything_but_may_leave_it_out() {
+    let models = listed(
+        DEEPSEEK,
+        json!({ "object": "list", "data": [
+            { "id": "deepseek-v4-pro", "object": "model", "owned_by": "deepseek", "name": "DeepSeek-V4-Pro",
+              "context_window": 1_048_576, "max_output_tokens": 393_216, "input_modalities": ["text"],
+              "output_modalities": ["text"],
+              "effort": { "supported_levels": ["low", "high"], "default_level": "high" } },
+            { "id": "deepseek-next" },
+            { "id": "deepseek-painter", "output_modalities": ["image"] },
+        ]}),
+    )
+    .await;
+    let [pro, next] = models.as_slice() else {
+        panic!("{models:?}");
+    };
+    assert_eq!(pro.label, "DeepSeek-V4-Pro");
+    assert_eq!(pro.efforts, [Effort::Low, Effort::High]);
+    assert_eq!(next.efforts, [Effort::Low, Effort::High, Effort::Max]);
+    for model in [pro, next] {
+        assert_eq!(
+            (model.context_window, model.max_output),
+            (Tokens(1_048_576), Tokens(393_216))
+        );
+        assert!(model.can.think && model.can.use_tools);
+    }
+}
+
+/// Names as Alibaba lists them.
+async fn at_qwen(names: &[&str]) -> Vec<ModelInfo> {
+    let entry = |name: &&str| json!({ "id": name, "object": "model", "ownedBy": "system" });
+    let list: Vec<_> = names.iter().map(entry).collect();
+    listed(TOKEN_PLAN, json!({ "data": list })).await
+}
+
+#[tokio::test]
+async fn qwen_tells_only_names_so_we_know_the_rest() {
+    let expected = [
+        ("auto", 1_000_000, 65_536, 0),
+        ("qwen4-max", 1_000_000, 262_144, 3),
+        ("qwen4-35b-a3b", 1_000_000, 262_144, 3),
+        ("qwen3.8-flash", 1_000_000, 131_072, 3),
+        ("qwen3.7-plus-2026-05-26", 1_000_000, 65_536, 0),
+        ("deepseek-v4-pro", 1_000_000, 65_536, 2),
+        ("deepseek-v4-pro-0813", 1_000_000, 65_536, 3),
+        ("glm-5.4", 1_048_576, 131_072, 3),
+        ("glm-5", 202_752, 16_384, 2),
+        ("kimi-k2.5", 262_144, 98_304, 0),
+        ("MiniMax-M2.5", 196_608, 32_768, 0),
+        ("qwen-plus", 128_000, 16_000, 0),
+    ];
+    let models = at_qwen(&expected.map(|(name, ..)| name)).await;
+    assert_eq!(models.len(), expected.len());
+    for (model, (name, window, longest, efforts)) in models.iter().zip(expected) {
+        assert_eq!(model.name.0, name);
+        assert_eq!(model.context_window, Tokens(window), "{name}");
+        assert_eq!(model.max_output, Tokens(longest), "{name}");
+        assert_eq!(model.efforts.len(), efforts, "{name}");
+        assert_eq!(model.can.think, efforts > 0, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn models_of_qwen_that_do_not_chat_are_left_out() {
+    let names = [
+        "qwen-image-3.5",
+        "qwen-audio-3.0-tts-plus",
+        "qwen3.8-omni-flash",
+        "qwen3-vl-plus",
+        "wan3.0-video",
+        "text-embedding-v4",
+        "decision-model",
+        "qwen-mt-plus",
+    ];
+    assert!(at_qwen(&names).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_key_for_qwen_is_used_in_its_region() {
+    let regions = [
+        (QwenRegion::Singapore, "dashscope-intl.aliyuncs.com"),
+        (QwenRegion::Virginia, "dashscope-us.aliyuncs.com"),
+        (QwenRegion::Beijing, "dashscope.aliyuncs.com"),
+        (QwenRegion::HongKong, "cn-hongkong.dashscope.aliyuncs.com"),
+    ];
+    for (region, host) in regions {
+        let fake = Arc::new(FakeProvider::giving(vec![Ok(json!([]))]));
+        let provider = KeyProvider::qwen(region, fake.clone(), key());
+        assert!(provider.list_models(&mine()).await.is_ok());
+        let address = format!("https://{host}/compatible-mode/v1/models");
+        assert_eq!(locked(&fake.asked)[0].url, address);
+    }
+}
+
 #[tokio::test]
 async fn a_list_is_asked_with_the_key() {
     let all = [
@@ -201,6 +298,19 @@ async fn a_list_is_asked_with_the_key() {
         (OPENAI, "https://api.openai.com/v1/models"),
         (ANTHROPIC, "https://api.anthropic.com/v1/models?limit=1000"),
         (MISTRAL, "https://api.mistral.ai/v1/models"),
+        (DEEPSEEK, "https://api.deepseek.com/models"),
+        (
+            QWEN,
+            "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models",
+        ),
+        (
+            TOKEN_PLAN,
+            "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/models",
+        ),
+        (
+            CODING_PLAN,
+            "https://coding-intl.dashscope.aliyuncs.com/v1/models",
+        ),
         (OWN, "http://localhost:1/v1/models"),
     ];
     for (create, address) in all {
@@ -237,7 +347,15 @@ fn a_model_that_is_not_listed_can_still_be_used() {
         expected("chat completions", false)
     );
     assert_eq!(unlisted(ANTHROPIC, "claude-x"), expected("messages", true));
-    for create in [OPENROUTER, MISTRAL, OWN] {
+    assert_eq!(
+        unlisted(DEEPSEEK, "deepseek-v9"),
+        expected("chat completions", true)
+    );
+    assert_eq!(
+        unlisted(TOKEN_PLAN, "qwen4-max"),
+        expected("chat completions", true)
+    );
+    for create in [OPENROUTER, MISTRAL, DEEPSEEK, QWEN, OWN] {
         assert_eq!(unlisted(create, "x"), expected("chat completions", false));
     }
 }

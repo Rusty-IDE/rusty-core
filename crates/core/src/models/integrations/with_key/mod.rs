@@ -1,24 +1,28 @@
-//! Providers where the user has a key: OpenRouter, OpenCode, OpenAI, Anthropic, Mistral and servers of the user.
+//! Providers where the user has a key: OpenRouter, OpenCode, OpenAI, Anthropic, Mistral, DeepSeek, Qwen and servers
+//! of the user.
 //!
 //! All of them work the same way: a list of models at one address, a key in a header, and one of the three data formats. So
 //! there is one [`KeyProvider`]. What a provider does differently is in its own file, behind the trait [`Service`].
 //!
 //! # Known weaknesses
-//! - OpenAI, Mistral and servers of the user do not tell everything about their models. Each file says what it guesses.
-//! - Only OpenRouter is made to be tried for real, with `tests/real.rs`. The others were tested with recorded answers.
+//! - OpenAI, Mistral, Qwen and servers of the user do not tell everything about their models. Each file says what it guesses.
+//! - OpenRouter, DeepSeek and Qwen are made to be tried for real, with `tests/real.rs`. The others were tested with recorded answers.
 
 mod anthropic;
 mod bridge;
+mod deepseek;
 mod mistral;
 mod openai;
 mod opencode;
 mod openrouter;
 mod own_server;
+mod qwen;
 mod service;
 #[cfg(test)]
 mod tests;
 
 pub use own_server::{OwnServer, ServerFormat};
+pub use qwen::QwenRegion;
 
 use std::sync::Arc;
 
@@ -28,10 +32,12 @@ use serde_json::{json, Value};
 use self::{
     anthropic::Anthropic,
     bridge::{format_headers, KeyBridge},
+    deepseek::DeepSeek,
     mistral::Mistral,
     openai::OpenAi,
     opencode::OpenCode,
     openrouter::OpenRouter,
+    qwen::Qwen,
     service::{careful, Service},
 };
 use crate::{
@@ -82,6 +88,36 @@ impl KeyProvider {
     /// Mistral.
     pub fn mistral(transport: Arc<dyn Transport>, credentials: Arc<dyn Credentials>) -> Self {
         Self::new("mistral", Mistral, transport, credentials)
+    }
+
+    /// DeepSeek, paid by use.
+    pub fn deepseek(transport: Arc<dyn Transport>, credentials: Arc<dyn Credentials>) -> Self {
+        Self::new("deepseek", DeepSeek, transport, credentials)
+    }
+
+    /// Qwen and other models at Alibaba, paid by use. The key must be of this region.
+    pub fn qwen(
+        region: QwenRegion,
+        transport: Arc<dyn Transport>,
+        credentials: Arc<dyn Credentials>,
+    ) -> Self {
+        Self::new("qwen", Qwen::Api(region), transport, credentials)
+    }
+
+    /// The Token Plan of Alibaba, a subscription with a key. Its rules allow only work where somebody takes part.
+    pub fn qwen_token_plan(
+        transport: Arc<dyn Transport>,
+        credentials: Arc<dyn Credentials>,
+    ) -> Self {
+        Self::new("qwen-token-plan", Qwen::TokenPlan, transport, credentials)
+    }
+
+    /// The Coding Plan of Alibaba, the subscription before the Token Plan. The same rules apply.
+    pub fn qwen_coding_plan(
+        transport: Arc<dyn Transport>,
+        credentials: Arc<dyn Credentials>,
+    ) -> Self {
+        Self::new("qwen-coding-plan", Qwen::CodingPlan, transport, credentials)
     }
 
     /// A server of the user, such as Ollama, LM Studio or vLLM, or the address of a company.

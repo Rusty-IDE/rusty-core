@@ -20,3 +20,4 @@ pub mod tests;
 
 pub use data_format::DataFormat;
 pub use errors::{adjust, error};
+pub use said::json_in_words;

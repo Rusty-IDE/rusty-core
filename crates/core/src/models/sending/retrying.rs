@@ -11,15 +11,32 @@ use crate::protocol::{
     RunScope, WaitingFor,
 };
 
-/// How often a call is made in all.
-const ATTEMPTS: u32 = 3;
-
 /// The longest wait a provider may ask for. A subscription that is used up says hours or days. The run then ends, and
 /// says when it can go on.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
 
-/// The wait before the second attempt, when the provider names none. Each later one is four times as long.
+/// The wait before the second attempt, when the provider names none. Each later one is four times as long, until the longest.
 const FIRST_WAIT: Duration = Duration::from_secs(2);
+const LONGEST_USUAL_WAIT: Duration = Duration::from_secs(5 * 60);
+
+/// How long a model is tried again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Patience {
+    /// A few seconds. Then the user hears of it, because they wait for the answer.
+    Short,
+    /// About a day. For work that goes on while nobody looks, such as a plan: a network that is gone for an hour must not end it.
+    Long,
+}
+
+impl Patience {
+    /// How often a call is made in all.
+    fn attempts(self) -> u32 {
+        match self {
+            Self::Short => 3,
+            Self::Long => 290,
+        }
+    }
+}
 
 /// Wraps a model and repeats a call after a temporary problem.
 ///
@@ -32,12 +49,17 @@ const FIRST_WAIT: Duration = Duration::from_secs(2);
 pub struct Retrying {
     model: Arc<dyn Model>,
     clock: Arc<dyn Clock>,
+    patience: Patience,
 }
 
 impl Retrying {
     /// Repeats the calls of `model`.
-    pub fn new(model: Arc<dyn Model>, clock: Arc<dyn Clock>) -> Self {
-        Self { model, clock }
+    pub fn new(model: Arc<dyn Model>, clock: Arc<dyn Clock>, patience: Patience) -> Self {
+        Self {
+            model,
+            clock,
+            patience,
+        }
     }
 
     /// Whether the run was cancelled meanwhile.
@@ -83,7 +105,7 @@ impl Model for Retrying {
                 Err(error) => error,
                 done => return done,
             };
-            let wait = wait_after(&error, attempt).filter(|_| attempt < ATTEMPTS);
+            let wait = wait_after(&error, attempt).filter(|_| attempt < self.patience.attempts());
             let Some(wait) = wait else {
                 return Err(self.given_up(error));
             };
@@ -97,11 +119,12 @@ impl Model for Retrying {
 
 /// How long to wait before the next attempt. `None` when another one cannot help.
 fn wait_after(error: &ModelError, attempt: u32) -> Option<Duration> {
-    let usual = FIRST_WAIT * 4_u32.pow(attempt - 1);
+    let usual = FIRST_WAIT.saturating_mul(4_u32.saturating_pow(attempt - 1));
+    let usual = usual.min(LONGEST_USUAL_WAIT);
     match error {
         ModelError::RateLimited { retry_after } => {
-            let wait = retry_after.unwrap_or(usual);
-            (wait <= LONGEST_WAIT).then_some(wait)
+            let is_short = retry_after.is_none_or(|wait| wait <= LONGEST_WAIT);
+            is_short.then(|| retry_after.unwrap_or(usual))
         }
         ModelError::Temporary(_) => Some(usual),
         ModelError::SignInNeeded

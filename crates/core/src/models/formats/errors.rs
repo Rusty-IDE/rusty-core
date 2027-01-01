@@ -104,7 +104,12 @@ fn known(said: &Value) -> Option<ModelError> {
         "context_length_exceeded" | "model_max_prompt_tokens_exceeded" => {
             Some(window_full(message))
         }
-        _ if message.contains("prompt is too long") => Some(window_full(message)),
+        _ if WINDOW_FULL.iter().any(|text| message.contains(text)) => Some(window_full(message)),
+        _ if message.contains("llocated quota exceeded")
+            || message.contains("quota has been exhausted") =>
+        {
+            qwen_quota(message)
+        }
         "usage_limit_reached" | "quota_exceeded" if problem.resets_in.is_none() => {
             Some(ModelError::UsedUp {
                 until: problem.resets_at,
@@ -115,7 +120,10 @@ fn known(said: &Value) -> Option<ModelError> {
                 retry_after: problem.resets_in,
             })
         }
-        "model_not_found" | "model_not_supported" => Some(ModelError::ModelNotAvailable(detail())),
+        "model_not_found"
+        | "model_not_supported"
+        | "ModelNotFound"
+        | "AccessDenied.Unpurchased" => Some(ModelError::ModelNotAvailable(detail())),
         "insufficient_quota" | "usage_not_included" | "invalid_prompt" => {
             Some(ModelError::BadRequest(detail()))
         }
@@ -126,6 +134,32 @@ fn known(said: &Value) -> Option<ModelError> {
     }
 }
 
+/// Parts of messages that say it where the code does not: Anthropic, DeepSeek and Qwen.
+const WINDOW_FULL: [&str; 3] = [
+    "prompt is too long",
+    "maximum context length",
+    "Range of input length should be",
+];
+
+/// Qwen has one code for a subscription that is used up and for too many requests at once. Only the message differs.
+fn qwen_quota(message: &str) -> Option<ModelError> {
+    let is_used_up = [
+        "hour allocated",
+        "week allocated",
+        "month allocated",
+        "exhausted",
+    ];
+    if is_used_up.iter().any(|text| message.contains(text)) {
+        return Some(ModelError::UsedUp { until: None });
+    }
+    if message.contains("Free allocated") {
+        return Some(ModelError::BadRequest(Detail {
+            text: message.into(),
+        }));
+    }
+    Some(ModelError::RateLimited { retry_after: None })
+}
+
 fn window_full(message: &str) -> ModelError {
     ModelError::WindowFull {
         limit: tokens_in(&WINDOW, message),
@@ -134,14 +168,17 @@ fn window_full(message: &str) -> ModelError {
 
 type Pattern = LazyLock<Option<Regex>>;
 
-/// The window, as OpenAI, Anthropic and Copilot say it.
+/// The window, as OpenAI, Anthropic, Copilot and Qwen say it.
 static WINDOW: Pattern = LazyLock::new(|| {
-    let forms = r"(?i)(?:maximum context length (?:is|of)|tokens >|exceeds the limit of) ([\d,]+)";
+    let forms = r"(?i)(?:maximum context length (?:is|of) |tokens > |exceeds the limit of |input length should be \[1, ?)([\d,]+)";
     Regex::new(forms).ok()
 });
 
-/// The longest reply, as in "max_tokens: 64000 > 32000".
-static LONGEST_REPLY: Pattern = LazyLock::new(|| Regex::new(r"max_tokens: [\d,]+ > ([\d,]+)").ok());
+/// The longest reply, as in "max_tokens: 64000 > 32000". Qwen says "Range of max_tokens should be [1, 32000]".
+static LONGEST_REPLY: Pattern = LazyLock::new(|| {
+    let forms = r"(?:max_tokens: [\d,]+ > |Range of max_\w*tokens should be \[1, ?)([\d,]+)";
+    Regex::new(forms).ok()
+});
 
 fn tokens_in(pattern: &Pattern, text: &str) -> Option<Tokens> {
     let found = pattern.as_ref()?.captures(text)?;

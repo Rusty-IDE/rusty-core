@@ -7,6 +7,11 @@ test = [
   { when = ["phpunit", "phpunit.xml", "phpunit.xml.dist"], run = ["vendor/bin/phpunit"] },
 ]
 format = [{ when = ["pint"], run = ["vendor/bin/pint", "--test"] }]
+fix_format = [
+  { when = ["pint"], run = ["vendor/bin/pint"] },
+  { when = ["php-cs-fixer", ".php-cs-fixer.php", ".php-cs-fixer.dist.php"], run = ["vendor/bin/php-cs-fixer", "fix"] },
+]
+install = ["composer", "install"]
 
 [[one_test]]
 runner = "phpunit"

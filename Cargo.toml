@@ -79,3 +79,5 @@ tree-sitter-bash = "0.25"
 toml = "1.1.8"
 sha2 = "0.10"
 tempfile = "3"
+# Unpacks the sources of Java libraries.
+flate2 = "1"

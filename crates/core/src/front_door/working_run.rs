@@ -24,8 +24,10 @@ pub(super) async fn work(ready: ReadyRun, lease: KeptLease, core: Arc<CoreParts>
         scope,
         inbox,
         outcome,
+        jobs,
         ..
     } = ready.connections;
+    jobs.begin();
     let (id, chat) = (scope.run, scope.conversation);
     let loops = run(ready.pass, ready.request, inbox, ready.parts, scope.clone());
     // A task of its own, so that a bug in it cannot skip the cleaning up.
@@ -58,7 +60,17 @@ pub(super) fn broken() -> RunEnd {
 }
 
 /// Notes that the work is done. When that fails, it stays open and the next run goes on with it, which loses nothing.
+///
+/// A plan is one piece of work, so it stays open until its last milestone. Otherwise the points to go back to would be gone with the
+/// next message.
 async fn run_completed(chat: ConversationId, core: Arc<CoreParts>) {
+    let Ok(saved) = core.chat(chat).await else {
+        return;
+    };
+    let plan = saved.work_notes().workflow;
+    if plan.is_some_and(|plan| plan.is_unfinished_plan()) {
+        return;
+    }
     let noted = tokio::task::spawn_blocking(move || core.workspace.changes(chat).finish());
     drop(noted.await);
 }

@@ -24,7 +24,8 @@ pub struct ListFiles {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListArguments {
-    /// The folder, relative to the workspace. Leave it out for the workspace itself.
+    /// The folder, relative to the workspace, or a library the project uses, as `library:serde`. Leave it out for the workspace
+    /// itself.
     #[serde(default)]
     path: WorkspacePath,
     /// How many levels below the folder to show. 1 when left out, or all levels when `only` is given.

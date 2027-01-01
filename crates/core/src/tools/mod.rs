@@ -43,7 +43,7 @@ pub use built_in::{BuiltInTools, KeptOutputs};
 pub use calls::*;
 pub use commands::*;
 pub use files::*;
-pub use jobs::BackgroundJobs;
+pub use jobs::{BackgroundJobs, LastingJob, LastingJobs, Told};
 pub use tool_environment::{SmallModel, ToolEnvironment, WorkflowWork};
 pub use tool_source::{ToolSource, ToolSourceError};
 pub use typed_tool::{ToolAbout, Typed, TypedTool};

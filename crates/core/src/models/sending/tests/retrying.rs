@@ -10,7 +10,7 @@ use tokio::time::Instant;
 use crate::{
     models::{
         formats::tests::{info, input},
-        Retrying,
+        Patience, Retrying,
     },
     protocol::{
         Clock, Detail, LiveEvent, Model, ModelError, ModelInfo, ModelInput, Reply, ReplyEvent,
@@ -45,8 +45,12 @@ impl Model for Failing {
 }
 
 fn retrying(failures: Vec<ModelError>) -> Retrying {
+    with_patience(Patience::Short, failures)
+}
+
+fn with_patience(patience: Patience, failures: Vec<ModelError>) -> Retrying {
     let failing = Failing(info(), Mutex::new(failures.into()));
-    Retrying::new(Arc::new(failing), Watch::database().1)
+    Retrying::new(Arc::new(failing), Watch::database().1, patience)
 }
 
 fn temporary() -> ModelError {
@@ -98,6 +102,26 @@ async fn it_gives_up_when_waiting_cannot_help() {
     assert_eq!((result, seconds), (Err(endless), 0));
     let (result, seconds) = tried(vec![ModelError::SignInNeeded]).await;
     assert_eq!((result, seconds), (Err(ModelError::SignInNeeded), 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn long_work_waits_for_the_network_for_about_a_day() {
+    let start = Instant::now();
+    let (scope, _live) = watched_run_scope();
+    let gone_for_hours = with_patience(Patience::Long, vec![temporary(); 30]);
+    let result = gone_for_hours.reply(&input(vec![]), &scope).await;
+    let hours = start.elapsed().as_secs() / 3600;
+    assert_eq!((result.is_ok(), hours), (true, 2));
+    let gone = with_patience(Patience::Long, vec![temporary(); 1_000]);
+    let result = gone.reply(&input(vec![]), &scope).await;
+    let hours = start.elapsed().as_secs() / 3600 - hours;
+    assert_eq!((result, hours), (Err(temporary()), 24));
+    let model = with_patience(Patience::Long, vec![limited(3600)]);
+    let result = model.reply(&input(vec![]), &scope).await;
+    assert!(
+        matches!(result, Err(ModelError::UsedUp { .. })),
+        "the app waits"
+    );
 }
 
 #[tokio::test(start_paused = true)]

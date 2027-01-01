@@ -34,6 +34,20 @@ pub(super) fn read_skill(text: &str, origin: Origin) -> Result<Option<Skill>, St
     Ok(Some(skill))
 }
 
+/// The first line of the head that is no value and belongs to none, such as the second paragraph of a description. Nobody would
+/// notice otherwise that the model never reads it.
+pub(super) fn ignored_line(text: &str) -> Option<&str> {
+    let head = text.split("\n---").next()?;
+    let mut lines = head.lines().skip(1);
+    lines.find(|line| {
+        let is_value = line
+            .split_once(':')
+            .is_some_and(|(key, _)| !key.contains(' '));
+        let is_part = line.starts_with([' ', '\t', '#', '-']);
+        !line.trim().is_empty() && !is_value && !is_part
+    })
+}
+
 /// Reads a JSON file of the old core. Its list of tools does not count any more. The file stays as it is, because the old
 /// core still needs it.
 pub(super) fn read_old_skill(text: &str) -> Result<Skill, String> {

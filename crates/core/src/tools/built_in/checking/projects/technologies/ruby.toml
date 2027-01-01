@@ -1,6 +1,8 @@
 name = "Ruby"
 found_by = ["Gemfile"]
 lint = [{ when = ["rubocop", ".rubocop.yml"], run = ["bundle", "exec", "rubocop"] }]
+fix_lint = [{ when = ["rubocop", ".rubocop.yml"], run = ["bundle", "exec", "rubocop", "--autocorrect"] }]
+install = ["bundle", "install"]
 test = [
   { when = [".rspec", "rspec", "rspec-rails"], run = ["bundle", "exec", "rspec"] },
   { when = ["bin/rails"], run = ["bin/rails", "test"] },

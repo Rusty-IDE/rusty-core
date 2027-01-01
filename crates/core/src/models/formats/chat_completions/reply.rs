@@ -163,8 +163,9 @@ impl ReplyDecoder for ChatDecoder {
             ..
         } = *self;
         let stop = stop.ok_or_else(ended_early)?;
-        // Mistral's way to say that it broke.
-        if stop == StopReason::Other("error".into()) {
+        // How Mistral says that it broke, and then DeepSeek.
+        let broke = ["error", "insufficient_system_resource", "aborted"];
+        if matches!(&stop, StopReason::Other(why) if broke.contains(&why.as_str())) {
             return Err(ended_early());
         }
         let kept = thought.is_needed().then(|| owner.keep(thought));

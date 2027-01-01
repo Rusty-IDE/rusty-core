@@ -49,7 +49,7 @@ and still has to be looked over.
 | | `ToolSource` | trait | built-in, web, adapted |
 | | `OpenServers` | type | one: the connected MCP servers. Not a `ToolSource`, because it connects after the gate |
 | | `ChatChanges` | type | one: what is still open in a chat |
-| | `Files` | trait | `DiskFiles`, `VirtualFiles`, `AskingFiles` in front of the first |
+| | `Files` | trait | `DiskFiles`, `VirtualFiles`, `AskingFiles` in front of the first, `WithLibraries` in front of all |
 | | `Commands` | trait | `LocalCommands`, `AskingCommands` around it, recorded results |
 | | `SubAgents` | trait | the session's, fixed answers |
 | | `WorkspaceFolder` | type | one: the folder of a project |
@@ -131,6 +131,8 @@ What the IDE, the daemon, workflows and other apps use. Nothing else is public.
 - `build` reports **all** problems at once, such as two tools with one name.
 - **Work stays open** after a run that did not finish, and after virtual changes. `open_changes` shows it, with the text of
   each file before and after. `keep_changes` and `undo_changes` end it. The next message goes on with it.
+- **`go_back`** takes back everything after the end of a milestone, at the `point` of its `DoneStep`. What was changed before stays open, for
+  as long as the plan is not finished.
 - **A file someone else changed too needs a decision:** `NotDecided` names it, and the app asks and calls again. `Leave` also
   works for any other file, and the model is told which files were left out.
 - **All three hold the lease of the chat,** so they fail with `InUse` during a run. Undoing also waits for runs in other chats of
@@ -302,6 +304,13 @@ work".
   is asked about each line, `Action::TypeLine`, because it could be a shell.
 - **`debugger`** ([`debugging`](crates/core/src/tools/built_in/debugging/mod.rs)) keeps one debugger open for the run, as a
   background job. It types the next line only when the last one was answered, and says when the program still runs.
+- **`repeat`** ([`repeating`](crates/core/src/tools/built_in/repeating/mod.rs)), **`find_commit`**
+  ([`finding_commits`](crates/core/src/tools/built_in/finding_commits/mod.rs)) and **`profile`**
+  ([`profiling`](crates/core/src/tools/built_in/profiling/mod.rs)) start programs, so they go through `Commands` like
+  `run_command`, and name them with the same `Program`. The first two can work in the background. `AskingCommands` asks once for the
+  same command of one tool call, and never for what moves a copy in `COPIES`.
+- **`read_log`** ([`reading_logs`](crates/core/src/tools/built_in/reading_logs/mod.rs)) needs only `Access::ReadFiles`. It reads a file or a
+  kept output line by line.
 - **`read_program_file`** ([`reading_programs`](crates/core/src/tools/built_in/reading_programs/mod.rs)) looks into a program
   of a Mac, Linux or Windows without running it. `open_program` makes the same `Program` out of all three, and the five
   views read only that. It needs `Access::ReadFiles` and nothing else, so it also works in plan mode and without asking.
@@ -328,7 +337,8 @@ Code: [`goals/`](crates/core/src/goals/), [`protocol/goals/`](crates/core/src/pr
 
 Code: [`workflows/`](crates/core/src/workflows/), [`protocol/workflows/`](crates/core/src/protocol/workflows/)
 
-- `find_workflows` reads `.rusty/workflows/*.md`. A file with a mistake cannot be started, and every mistake is told.
+- `find_workflows` reads `.rusty/workflows/*.md`, and the plans in `.rusty/plans/*.md`. `WorkflowName::is_plan` tells them apart. A file with a mistake cannot be started, and every mistake is told.
+- `WorkflowChoice::StartText` starts a plan that is not in a file. The app hands over its text, in the same form.
 - **`OpenWorkflow`** is a workflow and the steps that ended. `WorkNotes` works it out from the entries `WorkflowStarted` and
   `WorkflowLeft` and the fact `WorkflowStepEnded`. The pass holds it as it was at the start of the run.
 - **[`workflow_step`](crates/core/src/tools/built_in/workflow_step.rs)** is the only way to end a step: `done`, `skip` or `wait`. It
@@ -338,8 +348,11 @@ Code: [`workflows/`](crates/core/src/workflows/), [`protocol/workflows/`](crates
 - **`workflow_finished`** is the finish check. The gatekeeper adds it to every run that works on a workflow.
 - **[`start_agent`](crates/core/src/tools/built_in/start_agent.rs)** gives a question to another agent and waits. Its only
   input is the task. Calls in the same reply work at the same time. The model reads the last message, or why there is none.
-- **[`check_workflow`](crates/core/src/tools/built_in/check_workflow.rs)** belongs to the skill `workflow-author`. It reads a file
+- **[`check_workflow`](crates/core/src/tools/built_in/check_workflow.rs)** belongs to the skills `workflow-author` and `long-build`. It reads a file
   with the same `read_workflow` as `find_workflows`. `Workspace::search_path` lets it see whether a program is installed.
+- **[`check_spec`, `check_tasks`, `finish_task` and `archive_change`](crates/core/src/tools/built_in/specifying/)** belong to the skills
+  `spec-write`, `spec-design`, `spec-build` and `spec-archive`. They share the public module [`specs`](crates/core/src/specs/), which
+  understands the files of a change and which an app can use as well.
 
 ## 8 Tools
 
@@ -365,13 +378,17 @@ Code: [`protocol/tools/tool.rs`](crates/core/src/protocol/tools/tool.rs), [`prot
 - **A command is a program and its arguments,** never shell text. It has a total limit and a limit for silence.
   Asking and waiting for another build do not count. A server has no limits, and takes no turn with builds.
 - **The command tools are in `tools/built_in/running/`.** `run_command` runs a program now or in the background,
-  `read_output` reads what was left out of a long answer, and `background_job` shows or stops a job. The answer is
-  written in one place, `AnsweredCommand`, so it is the same now and in the background.
+  `read_output` reads what was left out of a long answer, and `background_job` shows or stops a job, waits for a text or a port, and
+  types into it. `open_command.rs` starts what goes on after the run or takes input, and returns only when the user has allowed it.
+  The answer is written in one place, `AnsweredCommand`, so it is the same now and in the background.
 - **Each shortening rule is a plain function** from text to text, chosen by program in one `match`. Output up to 1,500
   bytes is never changed, except that colours are removed.
 - **The checks are in `tools/built_in/checking/`.** `projects` finds the projects and their commands from descriptions
   in TOML, `run_checks.rs` runs them, `errors` reads what is wrong, and `report.rs` writes the answer. `run_check` and
   the quick check after `apply_changes` share all of it.
+- **`CheckKind::finds_out` divides the checks.** Correcting format or lint and installing answer DONE and leave no `CheckRan` fact.
+- **`run_app`** ([`trying_apps`](crates/core/src/tools/built_in/trying_apps/mod.rs)) starts an app as a background job, waits for
+  its port or a text, sends requests to `localhost` and shows what the app printed meanwhile. The app ends with the run.
 - **A check answers PASSED, FAILED or DID NOT RUN.** The last says nothing about the code: a missing program, a time
   limit, a refusal, or a test filter that fits nothing. Only the first two become a `CheckRan` fact, which names the
   project so that a finish check knows whether every changed one was checked.
@@ -399,6 +416,9 @@ Code: [`protocol/tools/tool.rs`](crates/core/src/protocol/tools/tool.rs), [`prot
   the run is complete or the user decides. `choice.rs` has the types both kinds share.
 - **`VirtualFiles` saves its changes with every call,** in the same folder. `waiting` compares them with the real files, and
   `make_real` writes all of them or none.
+- **`WithLibraries` follows paths such as `library:serde/src/lib.rs`** ([`libraries`](crates/core/src/tools/files/libraries/mod.rs))
+  into the folder where the package manager keeps that library, so every file tool reads libraries and none knows about them.
+  `places.toml` describes each kind of project. To support another one, add an entry. Changes there are refused.
 - **`AskingFiles` stands in front of `Files`** and asks when much of a file would be lost, or when it holds secrets. Lines
   that move to another file of the same call are not lost. The request names each file and the first lost lines, but
   never a line of a file with secrets, because requests are saved. "Allow for session" is not offered. It is not used in
@@ -521,13 +541,16 @@ formats. `Service` holds what differs:
 | OpenAI | The list tells only names, so limits and efforts are written down by family |
 | Anthropic | The list tells everything |
 | Mistral | Refuses unknown settings and foreign ids of tool calls, so both are changed. Only the effort "high" is offered |
+| DeepSeek | The list tells everything. Every earlier reply needs a field for its thinking, if only an empty one. A schema goes into the instructions, because it only knows "some JSON" |
+| Qwen | Three offers with their own addresses: by use (the key belongs to a region), Token Plan and the older Coding Plan. The list tells only names, so limits and efforts are written down by family. The subscriptions forbid work that runs alone |
 | A server of the user | The address comes from the user. No key is needed. It is not asked to think. An unknown window is taken as 32,000 tokens |
 
 **Thinking goes back in the way it came.** OpenRouter sends blocks that must return whole, and DeepSeek, GLM and others want
 their open thinking again. Mistral's is only shown.
 
 **To test with the real OpenRouter,** by hand: see `integrations/with_key/tests/real.rs`. It asks four cheap models to use a
-tool. Not done yet. The others are tried when the app uses this core.
+tool. Not done yet. DeepSeek and Qwen have the same test, also not done yet. The others are tried when the app uses this
+core.
 
 **To test with the real Codex,** by hand: `cargo test -p rusty-core --lib real_codex -- --ignored --nocapture`. It never
 renews the sign-in.
@@ -699,7 +722,8 @@ Agreed on 2026-12-26:
    one the user is asked to pick a model. JEV is one `WorkRater`; others can be added.
 8. **A finished background job goes to the inbox,** and the model reads it at its next turn. The run waits for jobs
    that end by themselves before it finishes, at most 30 minutes, and stops the others. After 30 minutes the job is
-   stopped and the model is told.
+   stopped and the model is told. A job that goes on is left alone. Its result goes to the run that works in the chat then,
+   or waits for the next one.
 9. **Virtual mode stays.** Changes are saved beside the chat and the user decides what to keep. Commands are refused.
 10. **A failed tool changes no file, in every mode.** All changes of a call are made together or not at all. This
     does not cover what a command changes.

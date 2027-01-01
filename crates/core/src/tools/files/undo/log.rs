@@ -43,6 +43,8 @@ pub(super) enum Line {
     Missed,
     /// The run finished its work. The attempt only waits to be undone or forgotten.
     Finished,
+    /// It goes on after all, because the user went back into the middle of it.
+    Reopened,
 }
 
 /// The log and what it says.
@@ -105,6 +107,7 @@ impl Log {
             Line::CommandRan(ran) => self.command_ran = ran,
             Line::Missed => self.missed = true,
             Line::Finished => self.finished = true,
+            Line::Reopened => self.finished = false,
         }
     }
 }

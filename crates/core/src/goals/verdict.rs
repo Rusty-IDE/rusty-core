@@ -42,6 +42,8 @@ fn verdict_in(line: &str) -> Option<GoalVerdict> {
         ("done", GoalVerdict::Done),
         ("nearer", GoalVerdict::Nearer),
         ("not nearer", GoalVerdict::NotNearer),
+        // What the reviewer of a milestone says.
+        ("not done", GoalVerdict::NotNearer),
         ("blocked", GoalVerdict::Blocked),
     ];
     let mut known = known.into_iter();

@@ -4,6 +4,10 @@ found_by = ["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gra
 compile = [{ when = ["android"], run = ["gradle", "assembleDebug"] }, { run = ["gradle", "testClasses"] }]
 test = [{ when = ["android"], run = ["gradle", "testDebugUnitTest"] }, { run = ["gradle", "test"] }]
 build = [{ when = ["android"], run = ["gradle", "assemble"] }, { run = ["gradle", "build"] }]
+format = [{ when = ["spotless"], run = ["gradle", "spotlessCheck"] }, { when = ["ktlint"], run = ["gradle", "ktlintCheck"] }]
+fix_format = [{ when = ["spotless"], run = ["gradle", "spotlessApply"] }, { when = ["ktlint"], run = ["gradle", "ktlintFormat"] }]
+# A build gets what is missing, and there is no command that only does that.
+install = [{ when = ["android"], run = ["gradle", "assembleDebug"] }, { run = ["gradle", "testClasses"] }]
 
 [[program]]
 name = "gradle"

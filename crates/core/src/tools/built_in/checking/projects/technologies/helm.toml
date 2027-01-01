@@ -3,3 +3,4 @@ name = "Helm"
 found_by = ["Chart.yaml"]
 compile = ["helm", "template", "."]
 lint = ["helm", "lint"]
+install = ["helm", "dependency", "build"]

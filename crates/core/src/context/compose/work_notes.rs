@@ -6,8 +6,8 @@ use crate::{
     context::conversation::{is_undone, skill_opened_by, text_of, StoredConversation},
     goals::whole_goal,
     protocol::{
-        Entry, Fact, FileNote, FilePart, GoalChange, OpenGoal, OpenWorkflow, SavedEntry, TaskState,
-        WorkNotes, WorkspacePath,
+        DoneStep, Entry, Fact, FileNote, FilePart, GoalChange, OpenGoal, OpenWorkflow, SavedEntry,
+        TaskState, Timestamp, WorkNotes, WorkspacePath,
     },
     workflows::whole_workflow,
 };
@@ -34,12 +34,12 @@ pub(in crate::context) fn work_notes<'a>(
     for saved in entries {
         match &saved.entry {
             Entry::ToolResult { outcome, .. } => {
-                note_all(&mut notes, outcome.facts());
+                note_all(&mut notes, outcome.facts(), saved.at);
                 if skill_opened_by(outcome).is_some() {
                     notes.skill = Some(text_of(outcome).into());
                 }
             }
-            Entry::JobFinished(job) => note_all(&mut notes, job.outcome.facts()),
+            Entry::JobFinished(job) => note_all(&mut notes, job.outcome.facts(), saved.at),
             Entry::SkillChosen(_) => notes.skill = None,
             Entry::WorkflowStarted(workflow) => {
                 notes.workflow = Some(OpenWorkflow::new(workflow.clone()));
@@ -66,7 +66,7 @@ pub(in crate::context) fn work_notes<'a>(
     notes
 }
 
-fn note_all(notes: &mut WorkNotes, facts: &[Fact]) {
+fn note_all(notes: &mut WorkNotes, facts: &[Fact], at: Timestamp) {
     if let Some(goal) = &mut notes.goal {
         goal.note(facts);
     }
@@ -88,7 +88,10 @@ fn note_all(notes: &mut WorkNotes, facts: &[Fact]) {
             Fact::TasksSet { tasks } => notes.tasks.clone_from(tasks),
             Fact::WorkflowStepEnded(step) => {
                 if let Some(open) = &mut notes.workflow {
-                    open.done.push(step.clone());
+                    open.done.push(DoneStep {
+                        ended: Some(at),
+                        ..step.clone()
+                    });
                 }
             }
             Fact::WorkflowWaits

@@ -8,19 +8,20 @@ use tokio::{
     time::{timeout_at, Instant},
 };
 
-use super::known::has_answered;
+use super::known::{has_answered, may_open_silently};
 use crate::{
-    protocol::{
-        Command, Fact, Job, JobId, JobKind, JobStatus, JobWork, Jobs, RunScope, ToolOutcome,
-    },
+    protocol::{Command, Fact, Job, JobId, JobKind, JobWork, Jobs, RunScope, ToolOutcome},
     tools::{
-        built_in::running::did_not_run, debugger_of, CommandEnd, CommandError, Commands, Line,
-        Printed, Talk,
+        built_in::running::{did_not_run, outcome_of},
+        debugger_of, CommandEnd, CommandError, Commands, Line, Printed, Talk,
     },
 };
 
 /// How long it must print nothing before an answer counts as complete. Some print a prompt first and the answer after it.
 const QUIET: Duration = Duration::from_millis(600);
+
+/// How long one may say nothing after it was opened. A line that is typed too early waits for it.
+const SILENT: Duration = Duration::from_secs(3);
 
 /// A debugger that is open. The program is a background job, so it ends with the run and the user sees it.
 pub(super) struct Session {
@@ -71,8 +72,9 @@ impl Session {
             label: command.in_one_line(),
             kind: JobKind::UntilStopped,
             work: Box::new(work),
+            input: None,
         };
-        let job = jobs.start(job, scope);
+        let job = jobs.start(job, scope).job;
         // Nobody can print any more when it was refused or could not start.
         if printed.wait_for(|printed| printed.started).await.is_err() {
             return Err(outcome_of(job, jobs).await);
@@ -92,11 +94,12 @@ impl Session {
     }
 
     /// Types a line. What was printed since the last answer is returned first, because it does not belong to this line.
-    pub async fn say(&mut self, text: &str) -> Result<String, CommandError> {
+    pub async fn say(&mut self, text: &str, scope: &RunScope) -> Result<String, CommandError> {
         let earlier = self.take();
         let (typed, answer) = oneshot::channel();
         let line = Line {
             text: text.into(),
+            scope: scope.clone(),
             typed,
         };
         // Both fail when it has ended meanwhile, which `listen` then tells.
@@ -109,7 +112,8 @@ impl Session {
     /// Waits until it has answered, at most this long.
     pub async fn listen(&mut self, longest: Duration) -> Answer {
         let debugger = debugger_of(&self.command);
-        let latest = Instant::now() + longest;
+        let silent = self.is_new() && may_open_silently(debugger);
+        let latest = Instant::now() + if silent { longest.min(SILENT) } else { longest };
         let state = loop {
             let printed = self.printed.borrow_and_update().after(self.read);
             let answered = has_answered(debugger, &printed);
@@ -121,7 +125,7 @@ impl Session {
             match timeout_at(until, self.printed.changed()).await {
                 Ok(Ok(())) => {}
                 Ok(Err(_)) => break State::Ended,
-                Err(_) if answered => break State::Ready,
+                Err(_) if answered || silent => break State::Ready,
                 Err(_) => break State::Working,
             }
         };
@@ -136,16 +140,6 @@ impl Session {
         let new = printed.after(self.read);
         self.read = printed.total();
         new
-    }
-}
-
-/// Why a job that did not get anywhere ended.
-async fn outcome_of(job: JobId, jobs: &dyn Jobs) -> ToolOutcome {
-    // It ends by itself. This waits until its outcome is known.
-    jobs.stop(job).await.ok();
-    match jobs.status(job).await {
-        Ok(JobStatus::Finished(outcome)) => outcome,
-        Ok(JobStatus::Running { .. }) | Err(_) => ToolOutcome::Stopped { facts: Vec::new() },
     }
 }
 
