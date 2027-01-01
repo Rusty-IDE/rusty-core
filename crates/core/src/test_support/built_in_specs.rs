@@ -51,6 +51,7 @@ pub async fn built_in_specs(commands: Option<Arc<dyn Commands>>) -> Vec<ToolSpec
             files: Arc::new(files),
             commands,
             browser: None,
+            desktop: None,
             search_path: None,
         },
         outputs: Arc::default(),

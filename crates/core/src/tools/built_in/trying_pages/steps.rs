@@ -8,7 +8,7 @@ use tokio::time::{sleep, Instant};
 
 use super::{
     outline::{in_words, quoted},
-    pages::Pages,
+    pages::{why, Pages},
 };
 use crate::tools::{Act, BrowserError, ElementId, ElementState, PageNode, PageTree, Reading};
 
@@ -80,6 +80,16 @@ pub enum NotDone {
     Browser(BrowserError),
 }
 
+impl NotDone {
+    /// Why, for the user.
+    pub fn why(&self) -> String {
+        match self {
+            Self::Because(text) => text.clone(),
+            Self::Browser(error) => why(error),
+        }
+    }
+}
+
 impl From<String> for NotDone {
     fn from(why: String) -> Self {
         Self::Because(why)
@@ -98,6 +108,11 @@ impl From<BrowserError> for NotDone {
 }
 
 impl Step {
+    /// Whether it says how something should be. Only that shows that the app did the right thing.
+    pub fn checks(&self) -> bool {
+        matches!(self.what, What::Expect | What::WaitFor)
+    }
+
     /// The step in a few words.
     pub fn title(&self) -> String {
         let what = match self.what {
@@ -216,8 +231,8 @@ fn text_is(text: &str, all: &str, should: Should) -> Result<(), String> {
     let is_there = words(all).contains(&words(text));
     match (should, is_there) {
         (Should::Shown, true) | (Should::Gone, false) => Ok(()),
-        (Should::Shown, false) => Err(format!("The page does not have the text {text:?}.")),
-        (Should::Gone, true) => Err(format!("The page still has the text {text:?}.")),
+        (Should::Shown, false) => Err(format!("There is no text {text:?}.")),
+        (Should::Gone, true) => Err(format!("The text {text:?} is still there.")),
         _ => Err("Only something named in on can be that. A text is shown or gone.".into()),
     }
 }

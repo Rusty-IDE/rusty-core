@@ -13,6 +13,7 @@ mod lasting_jobs;
 mod mcp;
 mod plans;
 mod replacing;
+mod reviewing;
 mod script;
 mod settling;
 mod skills;
@@ -20,5 +21,6 @@ mod small_model;
 mod starting;
 mod sub_agents;
 mod support;
+mod tested;
 #[cfg(unix)]
 mod workflows;

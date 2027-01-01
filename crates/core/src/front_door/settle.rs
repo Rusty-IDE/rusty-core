@@ -1,21 +1,24 @@
 //! The user's choice about work that is still open: look at it, keep it, or undo it.
 //!
-//! Work is open after a run that did not finish, and after a run in virtual mode that changed something. The next message
-//! goes on with it. The changes of a run that finished count as kept, and can still be undone until the next message, because
-//! finished work can be wrong as well. Each function here holds the lease of the chat, so no run can work in it meanwhile.
+//! Work is open after every run that changed something, and after one that did not finish. It stays open until the user decides,
+//! however many messages follow: the user may ask about it first, or want something else. The next message goes on with it. Each function here holds the lease of the chat, so no run can work in it meanwhile.
 //!
 //! Undoing goes in this order: put the files back, add the note to the chat, forget the originals. After a crash in between,
 //! the user is asked again, and doing it twice changes nothing.
 
-use super::{connections::Connections, parts::CoreParts};
+use super::{
+    connections::Connections,
+    parts::CoreParts,
+    settle_notes::{all_undone, in_words, not_kept, part_undone},
+};
 use crate::{
     context::conversation::{after_point, undone},
     protocol::{
-        ConversationId, Entry, EntryNumber, Note, PointId, Reason, RunEvent, RunId, RunOutcome,
+        ConversationId, Entry, EntryNumber, PointId, Reason, RunEvent, RunId, RunOutcome,
         SavedEntry, Sequence, StoreError, WorkspacePath,
     },
     session::{close_broken_runs, KeptLease, LeaseError},
-    tools::{Changes, ChatChanges, ChoiceError, Decisions, FileError},
+    tools::{Changes, ChatChanges, ChoiceError, Decisions, FileError, Part, PartChoice},
 };
 
 /// What is open in a chat. `None` when nothing is. It can be open without a changed file, after a run that only failed.
@@ -66,6 +69,22 @@ pub(super) async fn go_back(
     nothing_works(core)?;
     let held = HeldChat::take(chat, core).await?;
     let done = held.go_back(point, decisions).await;
+    held.lease.release().await;
+    done
+}
+
+/// Keeps or undoes a part of one file. The rest stays open, and the chat still counts. Undoing is refused like [`undo_changes`].
+pub(super) async fn settle_part(
+    chat: ConversationId,
+    choice: PartChoice,
+    part: Part,
+    core: &CoreParts,
+) -> Result<(), SettleError> {
+    if choice == PartChoice::Undo {
+        nothing_works(core)?;
+    }
+    let held = HeldChat::take(chat, core).await?;
+    let done = held.settle_part(choice, part).await;
     held.lease.release().await;
     done
 }
@@ -123,12 +142,21 @@ impl<'a> HeldChat<'a> {
 
     async fn undo(&self, decisions: &Decisions) -> Result<(), SettleError> {
         let first = self.changes.first()?.ok_or(SettleError::NothingOpen)?;
+        let attempt = self.changes.attempt()?;
+        let (was_reviewed, mut left) = (attempt.was_reviewed(), attempt.kept_before());
         let settled = self.changes.undo(decisions).await?;
+        left.retain(|path| !settled.left.contains(path));
+        left.extend(settled.left);
         let entries = self.entries().await?;
+        if was_reviewed {
+            // What was said about the work is still true, such as what the user wants instead.
+            self.record(&entries, all_undone(&left)).await?;
+            return Ok(self.changes.forget()?);
+        }
         // A run that failed before its message was recorded leaves nothing to hide.
         if let Some(last) = entries.last().filter(|last| last.number >= first) {
             let why = self.how_it_ended(last).await?;
-            let note = undone(&entries, first, why, settled.left);
+            let note = undone(&entries, first, why, left);
             self.record(&entries, note).await?;
         }
         Ok(self.changes.forget()?)
@@ -142,6 +170,20 @@ impl<'a> HeldChat<'a> {
         let why = Reason::new("the user went back to the end of an earlier milestone");
         let note = undone(&entries, first, why, settled.left);
         Ok(self.record(&entries, note).await?)
+    }
+
+    async fn settle_part(&self, choice: PartChoice, part: Part) -> Result<(), SettleError> {
+        self.changes.first()?.ok_or(SettleError::NothingOpen)?;
+        let path = part.path.clone();
+        self.changes.settle_part(choice, part).await?;
+        if choice == PartChoice::Undo {
+            let entries = self.entries().await?;
+            self.record(&entries, part_undone(&path)).await?;
+        }
+        if self.changes.all().await?.files.is_empty() {
+            self.changes.forget()?;
+        }
+        Ok(())
     }
 
     async fn entries(&self) -> Result<Vec<SavedEntry>, StoreError> {
@@ -167,29 +209,6 @@ impl<'a> HeldChat<'a> {
             _ => in_words(RunOutcome::Interrupted),
         })
     }
-}
-
-fn in_words(outcome: RunOutcome) -> Reason {
-    match outcome {
-        RunOutcome::Completed { .. } => Reason::new("the work was finished"),
-        RunOutcome::Cancelled => Reason::new("the user stopped it"),
-        RunOutcome::LimitReached(why)
-        | RunOutcome::Stopped(why)
-        | RunOutcome::UsedUp { why, .. }
-        | RunOutcome::Failed(why) => why,
-        RunOutcome::Interrupted => Reason::new("it broke off in the middle"),
-    }
-}
-
-/// Tells the model which of its changes are not there.
-fn not_kept(left: &[WorkspacePath]) -> Entry {
-    let files: Vec<_> = left.iter().map(WorkspacePath::as_str).collect();
-    let text = "The user kept your changes, but not those of these files. They are as they were before your changes:";
-    Entry::Advice(Note {
-        name: "not_kept".into(),
-        text: format!("{text} {}", files.join(", ")),
-        reason: Reason::new("the user left out some files"),
-    })
 }
 
 /// The choice was not carried out. No file was changed, unless the reason says so.

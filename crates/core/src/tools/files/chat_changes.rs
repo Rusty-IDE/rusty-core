@@ -8,7 +8,8 @@ use std::{
 use super::{
     disk_files::{content, file_error},
     swap::write_whole,
-    Attempt, Changes, ChoiceError, Decisions, DiskFiles, FileError, Place, Settled, VirtualFiles,
+    Attempt, Changes, ChoiceError, Decisions, DiskFiles, FileError, Part, PartChoice, Place,
+    Settled, VirtualFiles,
 };
 use crate::protocol::{ConversationId, EntryNumber, PointId};
 
@@ -20,7 +21,7 @@ use crate::protocol::{ConversationId, EntryNumber, PointId};
 /// log, ...       what an attempt changed for real, see `undo`
 /// ```
 ///
-/// It is there from the first run until the work is kept or undone, or until the next run after one that finished. There are never both kinds of changes, because
+/// It is there from the first run until the work is kept or undone. There are never both kinds of changes, because
 /// [`WorkspaceFolder`](crate::tools::WorkspaceFolder) refuses to change the mode in between.
 ///
 /// Only one of these may be used at a time for a chat, so its caller holds the lease of the chat.
@@ -37,10 +38,12 @@ impl ChatChanges {
     }
 
     /// Notes that work begins with this entry. Does nothing when earlier work is still open, because the new run goes on
-    /// with it. Work that is finished can no longer be undone.
+    /// with it, also with work that is finished but that the user has not decided about. Only when nothing is left of that in the files, such as
+    /// after the user took it back with Git, is there nothing to go on with.
     pub fn begin(&self, first: EntryNumber) -> Result<(), FileError> {
         if self.first()?.is_some() {
-            if !self.attempt()?.is_finished() {
+            let attempt = self.attempt()?;
+            if !attempt.is_finished() || attempt.has_changes() {
                 return Ok(());
             }
             self.forget()?;
@@ -92,6 +95,11 @@ impl ChatChanges {
         self.attempt()?.put_back(decisions).await
     }
 
+    /// Keeps or undoes a part of what was changed for real in one file. The rest stays open, and nothing is when there is no rest.
+    pub async fn settle_part(&self, choice: PartChoice, part: Part) -> Result<(), ChoiceError> {
+        self.attempt()?.settle_part(choice, part).await
+    }
+
     /// Puts back what was changed since this point. `None` when the point is gone.
     pub async fn go_back(
         &self,
@@ -101,8 +109,7 @@ impl ChatChanges {
         self.attempt()?.put_back_to(point, decisions).await
     }
 
-    /// A run finished its work. What it changed for real can be undone until the next one begins. Changes of virtual mode still
-    /// wait for the user.
+    /// A run finished its work. What it changed waits for the user, however many runs follow.
     pub fn finish(&self) -> Result<(), FileError> {
         if self.virtual_files()?.is_empty() && !self.attempt()?.finish()? {
             self.forget()?;

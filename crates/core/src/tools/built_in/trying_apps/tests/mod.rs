@@ -12,7 +12,7 @@ use tokio::{
 
 use super::RunApp;
 use crate::{
-    protocol::{CallId, Command, Jobs, LiveEvent, RunScope, ToolOutcome},
+    protocol::{AppTriedBy, CallId, Command, Fact, Jobs, LiveEvent, RunScope, ToolOutcome},
     test_support::run_scope,
     tools::{BackgroundJobs, CommandEnd, CommandError, CommandResult, Commands, Talk, TypedTool},
 };
@@ -72,8 +72,16 @@ async fn serve(port: &str, scope: &RunScope) {
         let request = String::from_utf8_lossy(&request[..size]).into_owned();
         let first = request.lines().next().unwrap_or_default();
         print(scope, &format!("got {first}\n"));
+        if first.contains("/silent") {
+            continue;
+        }
+        let status = if first.contains("/broken") {
+            "500 Internal Server Error"
+        } else {
+            "302 Found"
+        };
         let answer = format!(
-            "HTTP/1.1 302 Found\r\nlocation: http://example.com/\r\nx-other: 1\r\ncontent-length: {}\r\nconnection: \
+            "HTTP/1.1 {status}\r\nlocation: http://example.com/\r\nx-other: 1\r\ncontent-length: {}\r\nconnection: \
              close\r\n\r\n{request}",
             request.len()
         );
@@ -103,9 +111,13 @@ fn bench() -> Bench {
 }
 
 impl Bench {
-    async fn read(&self, arguments: Value) -> String {
+    async fn run(&self, arguments: Value) -> ToolOutcome {
         let arguments = serde_json::from_value(arguments).expect("they are correct");
-        match self.tool.run(arguments, &self.scope).await {
+        self.tool.run(arguments, &self.scope).await
+    }
+
+    async fn read(&self, arguments: Value) -> String {
+        match self.run(arguments).await {
             ToolOutcome::Done { text, .. } | ToolOutcome::Failed { text, .. } => text,
             ToolOutcome::Stopped { .. } => panic!("nobody stopped it"),
         }
@@ -151,6 +163,27 @@ async fn the_app_is_started_tried_and_started_again() {
     let text = bench.read(json!({ "start": start })).await;
     assert!(text.starts_with("The app runs as job 2"), "{text}");
     assert_eq!(bench.jobs.running().len(), 1);
+}
+
+#[tokio::test]
+async fn only_an_app_that_answers_as_it_should_was_tried() {
+    let bench = bench();
+    let port = free_port().await;
+    let start = json!({ "program": "serve", "arguments": [port.to_string()], "port": port });
+    let started = bench.run(json!({ "start": start })).await;
+    assert!(started.facts().is_empty(), "{started:?}");
+    for (paths, counts) in [
+        (vec!["/"], true),
+        (vec!["/", "/broken"], false),
+        (vec!["/silent", "/"], false),
+    ] {
+        let requests: Vec<_> = paths.iter().map(|path| json!({ "path": path })).collect();
+        let outcome = bench.run(json!({ "requests": requests })).await;
+        let tried = Fact::AppTried {
+            by: AppTriedBy::Requests,
+        };
+        assert_eq!(outcome.facts().contains(&tried), counts, "{outcome:?}");
+    }
 }
 
 #[tokio::test]

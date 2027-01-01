@@ -6,7 +6,12 @@ use std::{collections::BTreeSet, fs, io, path::PathBuf};
 
 use uuid::Uuid;
 
-use super::{log::Record, stock::take_stock, Attempt};
+use super::{
+    attempt::State,
+    log::{Line, Record},
+    stock::take_stock,
+    Attempt,
+};
 use crate::{
     protocol::{PointId, WorkspacePath},
     tools::files::{
@@ -36,6 +41,34 @@ impl Attempt {
     fn keep_point(&self) -> io::Result<PointId> {
         let mut state = self.state();
         take_stock(self, &mut state);
+        self.keep_changed_files(&state)
+    }
+
+    /// Begins the next run on work that is finished, when the user has not decided about it yet. All of it can still be undone, and
+    /// [`base`](Self::base) tells what is new. Does nothing when the work is not finished.
+    pub fn go_on(&self) -> Result<(), FileError> {
+        let mut state = self.state();
+        if !state.log.finished {
+            return Ok(());
+        }
+        // Nobody looked at the workspace since the work was finished, and a question needs no copy of it.
+        let point = self.keep_changed_files(&state).map_err(file_error)?;
+        let last = state.log.base;
+        let written = state.log.write(vec![Line::GoesOn(point)]);
+        written.map_err(file_error)?;
+        if let Some(last) = last {
+            // What is left of it takes only room.
+            drop(fs::remove_dir_all(self.kept.point(last)));
+        }
+        Ok(())
+    }
+
+    /// Where the work began that was not finished before. `None` when that is where the attempt began.
+    pub fn base(&self) -> Option<PointId> {
+        self.state().log.base
+    }
+
+    fn keep_changed_files(&self, state: &State) -> io::Result<PointId> {
         let point = PointId(Uuid::new_v4());
         let folder = self.kept.point(point);
         let changed: Vec<_> = state.log.records.keys().collect();

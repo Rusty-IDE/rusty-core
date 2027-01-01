@@ -36,7 +36,7 @@ and still has to be looked over.
 | Recipe | `RecipeBuilder` | type | one |
 | Gatekeeper | `let_in` | function | one |
 | Loop | `run` | function | one |
-| | `FinishCheck` | trait | `TasksDone`, `TasksNotDropped`, `NoFailedCheck`, `CasesClosed`, `WorkflowFinished`, `CodeNotWorse` |
+| | `FinishCheck` | trait | `TasksDone`, `TasksNotDropped`, `NoFailedCheck`, `CasesClosed`, `WorkflowFinished`, `WorkTested`, `CodeNotWorse` |
 | Session | `EventStore`, `LeaseStore`, `ChatRemover` | traits | `Database` |
 | | `ActiveRuns`, `KeptLease` | types | one |
 | | `close_broken_runs` | function | one |
@@ -52,6 +52,7 @@ and still has to be looked over.
 | | `Files` | trait | `DiskFiles`, `VirtualFiles`, `AskingFiles` in front of the first, `WithLibraries` in front of all |
 | | `Commands` | trait | `LocalCommands`, `AskingCommands` around it, recorded results |
 | | `Browser` | trait | `Chrome`, `AskingBrowser` around it, a fake |
+| | `Desktop` | trait | `MacDesktop` in the IDE, `AskingDesktop` around it, a fake |
 | | `SubAgents` | trait | the session's, fixed answers |
 | | `WorkspaceFolder` | type | one: the folder of a project |
 | | `Jobs`, `JobWork` | traits | the core's own, a fake |
@@ -130,10 +131,13 @@ What the IDE, the daemon, workflows and other apps use. Nothing else is public.
 
 - `new` takes everything that is required, so a core without a store or host cannot be built.
 - `build` reports **all** problems at once, such as two tools with one name.
-- **Work stays open** after a run that did not finish, and after virtual changes. `open_changes` shows it, with the text of
-  each file before and after. `keep_changes` and `undo_changes` end it. The next message goes on with it.
-- **`go_back`** takes back everything after the end of a milestone, at the `point` of its `DoneStep`. What was changed before stays open, for
-  as long as the plan is not finished.
+- **Work stays open until the user decides,** also when the run finished and others follow. `open_changes` shows it, with the text of
+  each file before and after. `keep_changes` and `undo_changes` end it. The next message goes on with it. When the user talked about finished
+  work before undoing it, the chat still counts for the model, which reads a note. Otherwise the work is hidden from it.
+- **`settle_part`** keeps or undoes a part of one file, and the rest stays open. The app says what the file holds then, and what it
+  showed, so a file that changed meanwhile is refused.
+- **`go_back`** takes back everything after the end of a milestone, at the `point` of its `DoneStep`. What was changed before stays open, until
+  the user decided.
 - **A file someone else changed too needs a decision:** `NotDecided` names it, and the app asks and calls again. `Leave` also
   works for any other file, and the model is told which files were left out.
 - **All three hold the lease of the chat,** so they fail with `InUse` during a run. Undoing also waits for runs in other chats of
@@ -144,7 +148,7 @@ What the IDE, the daemon, workflows and other apps use. Nothing else is public.
 - **An event is saved first and shown then.** A slow reader may lose live events, never saved ones: it sees the gap in the
   numbers and reads the rest from the store. The last event arrives when the chat is free, so the next run can start at once.
 - **What tools do goes through three layers:** ask the user, keep the original, change the disk. `WorkspaceFolder` puts them
-  together. When a run is complete its changes are kept; otherwise the next message goes on with them.
+  together. The changes of a run wait for the user, and the next message goes on with them.
 - **The clock of a run stands still while the user is asked,** so the time limit counts only work.
 - **A run works in a task of its own** (`working_run.rs`), and is cleaned up afterwards also when the loop has a bug.
 - **[`start_run.rs`](crates/core/src/front_door/start_run.rs) shows the whole way** from a request to a working run.
@@ -206,6 +210,10 @@ its mistake.
   at least as many tasks as it cancelled. **`no_failed_check`** passes when no project check
   failed without passing again; a single test that passes does not clear a failure of the whole check.
   **`cases_closed`** passes when every investigation the run wrote in is finished or paused.
+- **`work_tested`** passes when the run tested its code after the last change of it: with the check `test`, a command that runs
+  tests, or by trying the app. After a change of what a user sees, a page has to be used and checked, or looked at on a picture
+  (`Fact::AppTried`), when there is a browser. It sends the agent back once. Then the user reads that the work was not tested. The IDE
+  asks for it whenever the agent carries out work.
 - **`Inbox`** has one channel for the app and one for background jobs. The run closes the first before it ends, and gives
   back what was sent but not read. A job counts as running until its result is in the inbox, so none is overlooked.
 - **Stop** works from any step. Tool calls that had not started are saved as "not started". Tools get 10 seconds to end. **Pause** holds after the current step; that time does not
@@ -400,6 +408,13 @@ Code: [`protocol/tools/tool.rs`](crates/core/src/protocol/tools/tool.rs), [`prot
   [`old_pictures.rs`](crates/core/src/context/conversation/old_pictures.rs), and only when `Abilities::see_pictures` says that it
   can. Otherwise it is told that there is a picture it cannot see. When a provider refuses pictures, `SentPictures` first keeps
   only the newest, then none, and the chat goes on. `Shielded` cannot search a picture for secrets.
+- **The user can follow the page** through `LiveEvent::Page`, which is never saved: each step when it begins and ends, where the
+  page is, and a [`PageView`](crates/core/src/protocol/tools/page.rs). That gives the newest picture of the page whenever something
+  on it changes, until the browser is closed. A slow reader misses some and holds up nothing. Every `Browser` has one, in `view`.
+- **Windows of desktop apps:** `use_window`, `look_at_window` and `use_mouse` work with a
+  [`Desktop`](crates/core/src/tools/desktop/mod.rs), which the app around the core gives to `WorkspaceFolder::desktop`. They reach only an
+  app that `run_app` started in this run, by its process group. `use_window` presses controls directly and asks nobody. `use_mouse` takes the
+  real mouse: `AskingDesktop` asks with `Action::UseMouse` each time, it cannot be allowed for the session, and Auto mode can never agree.
 - **A check answers PASSED, FAILED or DID NOT RUN.** The last says nothing about the code: a missing program, a time
   limit, a refusal, or a test filter that fits nothing. Only the first two become a `CheckRan` fact, which names the
   project so that a finish check knows whether every changed one was checked.
@@ -419,12 +434,13 @@ Code: [`protocol/tools/tool.rs`](crates/core/src/protocol/tools/tool.rs), [`prot
   `ask`. It answers in JSON, has 60 seconds, and nobody sees its reply in the chat. Every caller can go on without it.
 - **`apply_changes` first works out all new texts in memory** and reports every change that is not possible. Only then it
   writes, in one `Files::change` call.
-- **An `Attempt` can undo a run and every "continue" after it.** `RecordingFiles` and `RecordingCommands` stand directly
+- **An `Attempt` can undo every run since the user decided last.** `base` is where the last one began that followed finished work, so that
+  finish checks and reviews are only about what is new. `RecordingFiles` and `RecordingCommands` stand directly
   in front of the real files and commands, behind the ones that ask. The original of a file is kept before a tool changes
   it. For commands, the workspace is compared with a copy before and after each one. Everything is written to a log
   first, so undo also works after a crash. `put_back` restores every file or none, and it asks for a decision about
   files someone else changed too. `ChatChanges` holds it, or the changes of virtual mode, for each chat until
-  the run is complete or the user decides. `choice.rs` has the types both kinds share.
+  the user decides. `choice.rs` has the types both kinds share.
 - **`VirtualFiles` saves its changes with every call,** in the same folder. `waiting` compares them with the real files, and
   `make_real` writes all of them or none.
 - **`WithLibraries` follows paths such as `library:serde/src/lib.rs`** ([`libraries`](crates/core/src/tools/files/libraries/mod.rs))

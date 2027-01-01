@@ -110,7 +110,7 @@ Code sketches show the intended shape. Names and signatures may change once they
 | `background_job` waits for a text or an open port, at most 10 minutes, and types lines into a program. The user is asked about each line | Built, to be confirmed |
 | `run_check` also corrects format and lint and installs what the project needs. These say DONE, and prove nothing about the code | Built, to be confirmed |
 | `run_app` starts an app, waits until it is ready and sends it requests, only to this computer. Every skill has it, because `build` is the usual one and needs it | Built, to be confirmed |
-| `open_page`, `use_page` and `look_at_page` use the pages of an app on this computer in the Chrome that the user has, in a window they see. The user is asked about an app that `run_app` did not start. `look_at_page` can also take a picture of the page or of one thing on it | Built, to be confirmed |
+| `open_page`, `use_page` and `look_at_page` use the pages of an app on this computer in the Chrome that the user has, in a window they see. The user is asked about an app that `run_app` did not start. `look_at_page` can also take a picture of the page or of one thing on it. The user can watch the page and each step in a tab of the IDE, and stop the agent there | Built, to be confirmed |
 | `repeat` runs a command up to 1000 times and says how often it failed, and how many passes prove a correction. It can compare two | Built, to be confirmed |
 | `find_commit` finds the commit that broke something, in a copy of the repository. Both ends are tried first | Built, to be confirmed |
 | `read_log` reads logs of any size and shows each kind of error once | Built, to be confirmed |
@@ -130,7 +130,7 @@ Code sketches show the intended shape. Names and signatures may change once they
 | An app can reconnect to a running run | Agreed, built |
 | A run can be undone as a whole. It changes files on disk, so that checks see them, and the originals are kept. Changes only in memory were rejected: commands would see the old files | Agreed |
 | A failed or stopped run stays open until the user picks continue, keep or undo. The next message counts as continue | Agreed, built |
-| The changes of a finished run count as kept, and can still be undone until the next message, because finished work can be wrong too | Agreed, built |
+| The changes of a finished run stay open until the user keeps or undoes them, all or in parts. Messages in between do not end that, because the user may ask about them first | Agreed, built |
 | The model is told when it is in plan or virtual mode | Agreed, built |
 | Changes of virtual mode are saved beside the chat until the user keeps or undoes them, also after a finished run | Agreed, built |
 | A chat with open changes cannot switch between virtual mode and the others. The user decides first. Changes of a finished run are not in the way | Agreed, built |
@@ -468,9 +468,10 @@ the run ends and says so; they are never cut silently.
 An `Entry::Undone` hides everything from its first entry on. The model reads a short note instead: how the attempt ended
 which commands ran, and which files the user kept. Every compaction is kept, so the latest one from before the attempt counts again.
 
-It begins with the first run that did not finish and covers every "continue" after it. When the last of them finishes, all of it
-can be undone until the next message. Only the originals are kept for that, not the copy of the project. A message that is then
-refused, such as for a missing key, still ends the chance to undo. In virtual mode it begins with the first
+It begins with the first run since the user decided last and covers every run after it. All of it can be undone until the user
+keeps it, however many messages follow. Only the originals are kept for finished work, not the copy of the project. When the user wrote
+again after finished work, or kept a part of it, nothing is hidden: the model reads a note that its changes are gone, because what was said
+about them still counts. In virtual mode it begins with the first
 run since the user last decided, so undoing also hides finished answers from there on. The order is: put the files back,
 add the entry, forget the originals. After a crash in between the user is asked again, and doing it twice changes nothing.
 

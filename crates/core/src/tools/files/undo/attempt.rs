@@ -60,7 +60,18 @@ impl Attempt {
         log.records.is_empty() && !log.command_ran && !log.missed
     }
 
-    /// Whether the work is done, so that the next run begins an attempt of its own.
+    /// Whether the user talked about finished work, or kept a part of it already. Then it is not one piece with the chat any more.
+    pub fn was_reviewed(&self) -> bool {
+        let log = &self.state().log;
+        log.finished && (log.base.is_some() || !log.kept.is_empty())
+    }
+
+    /// The files of which the user kept something already.
+    pub fn kept_before(&self) -> Vec<WorkspacePath> {
+        self.state().log.kept.iter().cloned().collect()
+    }
+
+    /// Whether the work is done. The next run goes on with it until the user has decided.
     pub fn is_finished(&self) -> bool {
         self.state().log.finished
     }

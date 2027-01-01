@@ -35,6 +35,16 @@ pub enum Action {
         /// Its full address.
         address: String,
     },
+    /// Take the user's real mouse and keyboard for a moment, to use the window of an app that the run started. Auto mode can never
+    /// agree to it.
+    UseMouse {
+        /// The app.
+        app: String,
+        /// Why it cannot be done without them, in the words of the agent.
+        why: String,
+        /// What is done, one after another.
+        steps: Vec<String>,
+    },
     /// Change files in a way that may not be possible to undo. Holds only those files, not everything the call changes.
     ChangeFiles(Vec<FileRisk>),
     /// End a step of a workflow, whose author wants the user to look first. Auto mode can never agree to it.
@@ -53,7 +63,7 @@ pub enum Action {
 impl Action {
     /// Whether only the user can agree, and not Auto mode.
     pub fn is_for_the_user_alone(&self) -> bool {
-        matches!(self, Self::EndStep { .. })
+        matches!(self, Self::EndStep { .. } | Self::UseMouse { .. })
     }
 }
 

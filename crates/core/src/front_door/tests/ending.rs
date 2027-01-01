@@ -9,10 +9,11 @@ use super::support::{bench, change, message, request, rest, run_program, until, 
 use crate::{
     protocol::{EventStore, RunEvent, RunId, RunOutcome},
     session::LeaseStore,
+    tools::Decisions,
 };
 
 #[tokio::test]
-async fn a_complete_run_keeps_its_changes_and_their_originals_until_the_next_one() {
+async fn a_complete_run_keeps_its_changes_and_their_originals_until_the_user_decides() {
     let program = run_program("sh", &["-c", "exit 0"]);
     let turns = vec![change(), program, Turn::Say("done"), Turn::Say("hello")];
     let bench = bench(turns);
@@ -25,6 +26,9 @@ async fn a_complete_run_keeps_its_changes_and_their_originals_until_the_next_one
     assert!(kept.join("originals/a.txt").is_file());
     assert!(!kept.join("copy").exists(), "it would take much room");
     bench.run(request("a question")).await;
+    assert!(bench.has_originals(), "nobody decided");
+    let kept = bench.core.keep_changes(CHAT, &Decisions::new()).await;
+    kept.expect("no run works");
     assert!(!bench.has_originals());
 }
 
@@ -70,6 +74,9 @@ async fn the_next_message_goes_on_with_the_changes_of_a_stopped_run() {
     bench.run(request("go on")).await;
     assert!(bench.has_originals(), "it can be undone as a whole");
     bench.run(request("a question")).await;
+    assert!(bench.has_originals(), "nobody decided");
+    let kept = bench.core.keep_changes(CHAT, &Decisions::new()).await;
+    kept.expect("no run works");
     assert!(!bench.has_originals());
 }
 

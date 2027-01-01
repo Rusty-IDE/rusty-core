@@ -24,6 +24,7 @@ async fn check(files: &[(&str, &str)], name: &str) -> ToolOutcome {
     }
     let workspace = Workspace {
         browser: None,
+        desktop: None,
         folder: folder.path().into(),
         changes: no_changes(&disk),
         files: Arc::new(disk),

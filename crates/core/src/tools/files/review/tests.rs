@@ -29,6 +29,7 @@ async fn change(
     let risks = asked.flat_map(|request| match request.action {
         Action::ChangeFiles(risks) => risks,
         other @ (Action::OpenPage { .. }
+        | Action::UseMouse { .. }
         | Action::RunCommand(_)
         | Action::TypeLine { .. }
         | Action::EndStep { .. }) => {

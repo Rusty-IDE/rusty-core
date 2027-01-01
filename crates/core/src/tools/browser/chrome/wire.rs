@@ -80,7 +80,8 @@ impl Wire {
                     reactions.send(text).await.ok();
                 }
             }
-            // Whoever still waits for an answer hears that there will be none.
+            // Nothing more happens, and whoever still waits for an answer hears that there will be none.
+            drop(hear);
             lock(&answers).clear();
             reactions.closed().await;
         });

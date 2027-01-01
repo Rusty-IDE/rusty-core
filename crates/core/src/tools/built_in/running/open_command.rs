@@ -26,18 +26,25 @@ pub(in super::super) struct OpenCommand {
     pub takes_input: bool,
 }
 
+/// One that runs.
+pub(in super::super) struct Opened {
+    pub info: JobInfo,
+    /// The number of its first process, as far as the system tells.
+    pub process: Option<u32>,
+}
+
 impl OpenCommand {
     /// Starts it and says how its result arrives.
     pub async fn start(self, jobs: &dyn Jobs, scope: &RunScope) -> ToolOutcome {
         match self.open(jobs, scope).await {
-            Ok(info) => how_it_goes_on(&info),
+            Ok(opened) => how_it_goes_on(&opened.info),
             Err(why) => why,
         }
     }
 
     /// Starts it, and waits for the user when they have to allow it. Afterwards the run may be over, and nobody would expect the
     /// question any more.
-    pub async fn open(self, jobs: &dyn Jobs, scope: &RunScope) -> Result<JobInfo, ToolOutcome> {
+    pub async fn open(self, jobs: &dyn Jobs, scope: &RunScope) -> Result<Opened, ToolOutcome> {
         let (lines, to_type) = mpsc::channel(1);
         let (printing, mut printed) = watch::channel(Printed::default());
         let input: Arc<dyn JobInput> = Arc::new(Keyboard(lines));
@@ -55,13 +62,14 @@ impl OpenCommand {
         };
         let info = jobs.start(job, scope);
         let started = tokio::select! {
-            started = printed.wait_for(|printed| printed.started) => started.is_ok(),
-            () = scope.cancel.cancelled() => false,
+            started = printed.wait_for(|printed| printed.started) => {
+                started.ok().map(|printed| printed.process)
+            }
+            () = scope.cancel.cancelled() => None,
         };
-        if started {
-            Ok(info)
-        } else {
-            Err(outcome_of(info.job, jobs).await)
+        match started {
+            Some(process) => Ok(Opened { info, process }),
+            None => Err(outcome_of(info.job, jobs).await),
         }
     }
 }

@@ -6,7 +6,10 @@ use async_trait::async_trait;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use super::pages::{failed, finish, in_words, not_done, Found, Pages};
+use super::{
+    pages::{failed, finish, in_words, not_done, Found, Pages},
+    telling,
+};
 use crate::{
     protocol::{Access, RunScope, Timeout, ToolName, ToolOutcome, ToolProblem},
     tools::{ElementId, LogKind, LogLine, PageTree, PictureOf, Reading, ToolAbout, TypedTool},
@@ -31,6 +34,22 @@ pub struct LookArguments {
     at: At,
     /// Which thing, for `element` and `picture`: a short name such as `e3`, or what it is and its name, such as `heading "Orders"`.
     on: Option<String>,
+}
+
+impl LookArguments {
+    /// What is looked at, in a few words.
+    fn title(&self) -> String {
+        let at = match self.at {
+            At::Outline => "outline",
+            At::Text => "text",
+            At::Console => "console",
+            At::Requests => "requests",
+            At::Element => "element",
+            At::Picture => "picture",
+        };
+        let on = self.on.as_ref().map(|on| format!(" {on}"));
+        format!("look at {at}{}", on.unwrap_or_default())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -73,7 +92,7 @@ impl LookAtPage {
                 let picture = pages.browser.picture(of).await.map_err(not_done)?;
                 let (width, height) = (picture.width, picture.height);
                 let text = format!("A picture of {what}, {width} x {height} pixels.");
-                Ok(Found::picture(text, picture, scope))
+                Ok(Found::picture(text, picture, pages.tried, scope))
             }
         }
     }
@@ -122,6 +141,12 @@ impl TypedTool for LookAtPage {
     }
 
     async fn run(&self, arguments: LookArguments, scope: &RunScope) -> ToolOutcome {
-        finish(self.look(arguments, scope), scope).await
+        let title = arguments.title();
+        let why = |outcome: &ToolOutcome| match outcome {
+            ToolOutcome::Failed { text, .. } | ToolOutcome::Done { text, .. } => text.clone(),
+            ToolOutcome::Stopped { .. } => "Stopped.".into(),
+        };
+        let look = telling::step(title, self.look(arguments, scope), why, scope);
+        finish(look, scope).await
     }
 }

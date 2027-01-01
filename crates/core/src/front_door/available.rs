@@ -23,7 +23,7 @@ use crate::{
         ModelRef, Reason, RunScope, Skill, SkillName, SubAgents, Tool,
     },
     recipe::{Recipe, SmartTools},
-    run::FinishCheck,
+    run::{FinishCheck, PagesCanOpen, WorkTested},
     skills::FoundSkills,
     tools::{SmallModel, ToolEnvironment, WorkflowWork, Workspace},
 };
@@ -111,9 +111,14 @@ fn chosen_by_user(recipe: &Recipe, available: &Available) -> Vec<Entry> {
         .collect()
 }
 
-/// Those of the core, and the one that looks at the changes of this run.
+/// Those of the core, and the ones that need to know something about this run.
 fn finish_checks(workspace: &Workspace, core: &CoreParts) -> Vec<Arc<dyn FinishCheck>> {
+    let pages = match workspace.browser {
+        Some(_) => PagesCanOpen::Yes,
+        None => PagesCanOpen::No,
+    };
     let mut checks = core.finish_checks.clone();
+    checks.push(Arc::new(WorkTested::new(pages)));
     if let Some(analysis) = &core.analysis {
         let check = CodeNotWorse::new(analysis.clone(), workspace.changes.clone());
         checks.push(Arc::new(check));

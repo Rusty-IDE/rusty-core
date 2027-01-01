@@ -43,5 +43,5 @@ pub use libraries::{Libraries, WithLibraries};
 pub use open_changes::OpenChanges;
 pub use review::AskingFiles;
 pub(super) use swap::write_whole;
-pub use undo::{Attempt, ChangedBy, RecordingCommands, RecordingFiles};
+pub use undo::{Attempt, ChangedBy, Part, PartChoice, RecordingCommands, RecordingFiles};
 pub use virtual_files::VirtualFiles;

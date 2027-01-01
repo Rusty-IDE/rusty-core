@@ -9,7 +9,10 @@ use tokio::{net::TcpListener, sync::mpsc};
 
 use super::super::{LookAtPage, OpenPage, Pages, UsePage};
 use crate::{
-    protocol::{CallId, Command, Jobs, LiveEvent, Picture, RunScope, ToolOutcome, ToolProblem},
+    protocol::{
+        AppTriedBy, CallId, Command, Fact, Jobs, LiveEvent, PageNews, Picture, RunScope,
+        ToolOutcome, ToolProblem,
+    },
     test_support::{run_scope, watched_run_scope},
     tools::{
         built_in::trying_apps::RunApp, BackgroundJobs, Browser, CommandError, CommandResult,
@@ -55,7 +58,7 @@ impl Bench {
         let (sender, _) = mpsc::channel(1);
         let jobs = BackgroundJobs::new(scope.clone(), sender, Default::default());
         let jobs: Arc<dyn Jobs> = Arc::new(jobs);
-        let pages = Arc::new(Pages::new(browser, Arc::default()));
+        let pages = Arc::new(Pages::new(browser, Arc::default(), AppTriedBy::Page));
         let run_app = RunApp::new(Arc::new(Listens), Arc::default(), jobs);
         Self {
             open: OpenPage::new(pages.clone(), run_app.apps()),
@@ -87,16 +90,38 @@ impl Bench {
         text(self.used.run(read(arguments), &self.scope).await)
     }
 
+    /// What the steps prove.
+    pub async fn facts(&self, arguments: Value) -> Vec<Fact> {
+        let outcome = self.used.run(read(arguments), &self.scope).await;
+        outcome.facts().to_vec()
+    }
+
+    /// Opens a page and uses it. This is what the user is told meanwhile.
+    pub async fn told(&self, page: Value, steps: Value) -> Vec<PageNews> {
+        let (mut scope, mut live) = watched_run_scope();
+        scope.call = Some(CallId("c1".into()));
+        self.open.run(read(page), &scope).await;
+        self.used.run(read(steps), &scope).await;
+        let mut told = Vec::new();
+        while let Ok(event) = live.try_recv() {
+            if let LiveEvent::Page { news, .. } = event {
+                told.push(news);
+            }
+        }
+        told
+    }
+
     /// What came of it, and the picture that the user sees meanwhile.
     pub async fn picture(&self, arguments: Value) -> (ToolOutcome, Option<Picture>) {
         let (mut scope, mut live) = watched_run_scope();
         scope.call = Some(CallId("c1".into()));
         let outcome = self.look.run(read(arguments), &scope).await;
-        let shown = match live.try_recv() {
-            Ok(LiveEvent::PictureTaken { picture, .. }) => Some(picture),
-            Ok(other) => panic!("{other:?}"),
-            Err(_) => None,
-        };
+        let mut shown = None;
+        while let Ok(event) = live.try_recv() {
+            if let LiveEvent::PictureTaken { picture, .. } = event {
+                shown = Some(picture);
+            }
+        }
         (outcome, shown)
     }
 

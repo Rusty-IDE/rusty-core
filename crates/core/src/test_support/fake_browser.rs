@@ -3,9 +3,10 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
+use tokio::sync::watch;
 
 use crate::{
-    protocol::{Picture, PictureData, PictureFormat, RunScope},
+    protocol::{PageView, Picture, PictureData, PictureFormat, RunScope},
     tools::{Act, Browser, BrowserError, LogKind, LogLine, NewPage, PageTree, PictureOf, Reading},
 };
 
@@ -102,6 +103,10 @@ impl Browser for FakeBrowser {
             PictureOf::Window => picture(1_280, 800),
             PictureOf::Element(_) => picture(200, 100),
         })
+    }
+
+    async fn view(&self) -> Result<PageView, BrowserError> {
+        Ok(PageView::new(watch::channel(None).1))
     }
 
     fn log(&self, after: u64) -> Vec<LogLine> {

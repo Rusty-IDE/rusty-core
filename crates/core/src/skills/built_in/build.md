@@ -11,5 +11,6 @@ This is the usual work. A small change needs only the general rules. For anythin
    stop and ask.
 4. When something breaks and the reason is not plain, do not try one correction after another. Open the skill that finds
    out why.
-5. When it is an app, run it: run_app starts it and sends it requests. Passing tests do not show that it starts.
+5. When it is an app, run it and try what you changed: run_app starts it and sends it requests, and open_page and use_page use
+   its pages as a user would. use_window does the same for a desktop app, if you have it. Passing tests do not show that it starts, or that a button can be found.
 6. At the end, compare the result with the request, part by part, and not only with your list.

@@ -1,7 +1,7 @@
 //! What an attempt has changed, written down so that a crash loses nothing.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{self, Write},
     path::Path,
@@ -9,7 +9,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::protocol::{FileVersion, WorkspacePath};
+use crate::protocol::{FileVersion, PointId, WorkspacePath};
 
 /// Who changed a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +45,10 @@ pub(super) enum Line {
     Finished,
     /// It goes on after all, because the user went back into the middle of it.
     Reopened,
+    /// The next run goes on with it, because the user has not decided yet. The point is where that run began.
+    GoesOn(PointId),
+    /// The user kept a part of what was changed in this file, or all of it.
+    Kept(WorkspacePath),
 }
 
 /// The log and what it says.
@@ -54,6 +58,10 @@ pub(super) struct Log {
     pub command_ran: bool,
     pub missed: bool,
     pub finished: bool,
+    /// Where the work began that the user has not seen finished. `None` when that is the beginning of the attempt.
+    pub base: Option<PointId>,
+    /// The files of which the user kept something already.
+    pub kept: BTreeSet<WorkspacePath>,
 }
 
 impl Log {
@@ -70,6 +78,8 @@ impl Log {
             command_ran: false,
             missed: false,
             finished: false,
+            base: None,
+            kept: BTreeSet::new(),
         };
         for line in text.lines() {
             match serde_json::from_str(line) {
@@ -108,6 +118,13 @@ impl Log {
             Line::Missed => self.missed = true,
             Line::Finished => self.finished = true,
             Line::Reopened => self.finished = false,
+            Line::GoesOn(point) => {
+                self.finished = false;
+                // A job of the last run may still work. What it does now is not seen, as before.
+                self.command_ran = false;
+                self.base = Some(point);
+            }
+            Line::Kept(path) => drop(self.kept.insert(path)),
         }
     }
 }

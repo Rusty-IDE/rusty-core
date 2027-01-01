@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 
 use super::PageAddress;
-use crate::protocol::{Picture, Reason, RunScope};
+use crate::protocol::{PageView, Picture, Reason, RunScope};
 
 /// One page in a browser, for one run.
 ///
@@ -30,6 +30,9 @@ pub trait Browser: Send + Sync {
 
     /// Takes a picture of what can be seen now. It is small enough for every model that sees.
     async fn picture(&self, of: PictureOf) -> Result<Picture, BrowserError>;
+
+    /// Shows the page to the user from now on, also when another one is opened.
+    async fn view(&self) -> Result<PageView, BrowserError>;
 
     /// What happened after the line with this number. 0 gives everything that is kept.
     fn log(&self, after: u64) -> Vec<LogLine>;

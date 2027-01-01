@@ -47,7 +47,10 @@ mod tests;
 mod watcher;
 
 pub use finish_check::{FinishCheck, WorkDone, ROUNDS, ROUNDS_WITH_PROGRESS};
-pub use finish_checks::{CasesClosed, NoFailedCheck, TasksDone, TasksNotDropped, WorkflowFinished};
+pub use finish_checks::{
+    CasesClosed, NoFailedCheck, PagesCanOpen, TasksDone, TasksNotDropped, WorkTested,
+    WorkflowFinished, WORK_TESTED,
+};
 pub use inbox::{Inbox, InboxMessage, InboxSender};
 pub use left::what_is_left;
 pub use parts::Parts;

@@ -6,7 +6,10 @@ use async_trait::async_trait;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use super::pages::{failed, finish, not_done, Pages};
+use super::{
+    pages::{failed, finish, not_done, why, Pages},
+    telling,
+};
 use crate::{
     protocol::{Access, RunScope, Timeout, ToolName, ToolOutcome, ToolProblem},
     tools::{
@@ -58,9 +61,12 @@ impl OpenPage {
         let page = self
             .page(&arguments)
             .map_err(|why| failed(ToolProblem::BadArguments, why))?;
-        let opened = self.pages.browser.open(page, scope).await;
+        let title = format!("open {}", page.address);
+        let opened = self.pages.browser.open(page, scope);
+        let opened = telling::step(title, opened, why, scope).await;
         opened.map_err(|why| with_news(not_done(why), &self.pages.news()))?;
         let tree = self.pages.look().await.map_err(not_done)?;
+        telling::shown(&tree, &self.pages, scope).await;
         let page = self.pages.outline(&tree, scope);
         Ok(page + &self.pages.news())
     }

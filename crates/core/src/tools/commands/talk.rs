@@ -38,6 +38,8 @@ pub struct Line {
 pub struct Printed {
     /// Whether the program runs. Until then it may wait for the user.
     pub started: bool,
+    /// The number of its process, once it runs. What it starts is in the group with the same number.
+    pub process: Option<u32>,
     kept: VecDeque<u8>,
     cut: usize,
 }

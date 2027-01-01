@@ -11,7 +11,8 @@ Begin by putting your steps on the task list, then:
 3. Say what data there is, who owns it, how long it lives, and what happens to data that exists already.
 4. Go through what can go wrong: wrong input, something missing, two things at once, a stop halfway. Say what happens
    then and who is told.
-5. Say how each part is tested, and which existing tests change.
+5. Say how each part is tested, and which existing tests change. For what a user sees, name the steps to try on the page and
+   what should be there afterwards.
 6. Make the plan. Each step is small, names its files, leaves the project working, and says how you see that it is done.
    Put what is most uncertain first.
 

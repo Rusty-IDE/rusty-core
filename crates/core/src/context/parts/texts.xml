@@ -51,9 +51,13 @@
 
   <part name="checking">
     Checking:
-    - Work is done when you have checked it. Run the project's checks after your last change and read the results.
+    - Work is done when you have tested it. Run the checks and tests after your last change and read the results.
     - Report results as they are. Say so when a check fails, could not run, or failed before your change.
     - Go through the request once more at the end: is every part of it done, and how do you know?
+  </part>
+
+  <part name="trying-pages">
+    - After changing a page, try it: run_app, open_page, use_page with expect.
   </part>
 
   <part name="asking">
@@ -132,6 +136,7 @@
     <include part="outside-text"/>
     <include part="changing-files" needs="apply_changes"/>
     <include part="checking" needs="run_check"/>
+    <include part="trying-pages" needs="use_page"/>
     <include part="asking" needs="ask_user"/>
     <include part="deciding" needs="decide"/>
     <include part="skills" needs="switch_skill"/>

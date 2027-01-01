@@ -7,16 +7,14 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use super::{
-    pages::{failed, finish, not_done, Pages},
-    steps::{NotDone, Step},
+    all_steps::carry_out_all,
+    pages::{finish, not_done, Found, Pages},
+    steps::Step,
 };
 use crate::{
-    protocol::{Access, RunScope, Timeout, ToolName, ToolOutcome, ToolProblem},
+    protocol::{Access, RunScope, Timeout, ToolName, ToolOutcome},
     tools::{Act, ToolAbout, TypedTool},
 };
-
-/// The most steps of one call.
-const MOST_STEPS: usize = 40;
 
 /// Clicks, types and checks on the open page.
 pub struct UsePage(pub Arc<Pages>);
@@ -37,40 +35,11 @@ impl UsePage {
         &self,
         arguments: UsePageArguments,
         scope: &RunScope,
-    ) -> Result<String, ToolOutcome> {
-        let (pages, steps) = (&self.0, arguments.steps);
-        if steps.is_empty() || steps.len() > MOST_STEPS {
-            let why = format!("Give between 1 and {MOST_STEPS} steps.");
-            return Err(failed(ToolProblem::BadArguments, why));
-        }
-        let yes = arguments.say_yes;
+    ) -> Result<Found, ToolOutcome> {
+        let (pages, yes) = (&self.0, arguments.say_yes);
         let told = pages.browser.act(Act::AnswerDialogs { yes }).await;
         told.map_err(not_done)?;
-        let mut lines = Vec::new();
-        let mut broke = false;
-        for (place, step) in steps.iter().enumerate() {
-            let title = format!("{}. {}", place + 1, step.title());
-            match step.carry_out(pages).await {
-                Ok(()) => lines.push(format!("{title}: done")),
-                Err(NotDone::Browser(error)) => return Err(not_done(error)),
-                Err(NotDone::Because(why)) => {
-                    lines.push(format!("{title}: FAILED. {why}"));
-                    let left = steps.len() - place - 1;
-                    if left > 0 {
-                        lines.push(format!("The {left} steps after it were not done."));
-                    }
-                    broke = true;
-                    break;
-                }
-            }
-        }
-        let report = pages.report(scope).await.map_err(not_done)?;
-        let text = format!("{}\n\n{report}", lines.join("\n"));
-        if broke {
-            Err(failed(ToolProblem::WorkFailed, text))
-        } else {
-            Ok(text)
-        }
+        carry_out_all(&arguments.steps, pages, not_done, scope).await
     }
 }
 

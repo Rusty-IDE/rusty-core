@@ -39,6 +39,7 @@ mod pick_model;
 mod run_clock;
 mod run_handle;
 mod settle;
+mod settle_notes;
 mod skills;
 mod start_error;
 mod start_run;

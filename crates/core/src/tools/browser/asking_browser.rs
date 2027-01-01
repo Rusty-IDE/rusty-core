@@ -6,7 +6,7 @@ use async_trait::async_trait;
 
 use super::{Act, Browser, BrowserError, LogLine, NewPage, PageTree, PictureOf, Reading, ServedBy};
 use crate::protocol::{
-    Action, Approval, ApprovalRequest, Approver, Grant, Picture, Risk, RunScope,
+    Action, Approval, ApprovalRequest, Approver, Grant, PageView, Picture, Risk, RunScope,
 };
 
 /// Wraps the real browser. Tools get only this, so none can open a page without it.
@@ -69,6 +69,10 @@ impl Browser for AskingBrowser {
 
     async fn picture(&self, of: PictureOf) -> Result<Picture, BrowserError> {
         self.real.picture(of).await
+    }
+
+    async fn view(&self) -> Result<PageView, BrowserError> {
+        self.real.view().await
     }
 
     fn log(&self, after: u64) -> Vec<LogLine> {

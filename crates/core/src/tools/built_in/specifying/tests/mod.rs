@@ -72,6 +72,7 @@ fn bench(files: &[(&str, &str)]) -> Bench {
         files: Arc::new(disk),
         commands: Some(commands.clone()),
         browser: None,
+        desktop: None,
         search_path: None,
     };
     let finish = FinishTask::new(&workspace, &commands, &Arc::default());

@@ -95,6 +95,7 @@ fn note_all(notes: &mut WorkNotes, facts: &[Fact], at: Timestamp) {
                 }
             }
             Fact::PictureTaken(_)
+            | Fact::AppTried { .. }
             | Fact::WorkflowWaits
             | Fact::UserAnswered { .. }
             | Fact::SkillOpened { .. }

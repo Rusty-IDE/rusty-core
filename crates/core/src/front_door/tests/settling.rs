@@ -16,7 +16,7 @@ use crate::{
 };
 
 /// Works until the model was asked this often, and is stopped then.
-async fn stopped(bench: &Bench, asked: usize) {
+pub async fn stopped(bench: &Bench, asked: usize) {
     let mut handle = bench.start("change it").await.expect("it is let in");
     for _ in 0..asked {
         until(&mut handle, |event| {
@@ -28,11 +28,11 @@ async fn stopped(bench: &Bench, asked: usize) {
     handle.outcome().await;
 }
 
-fn waits() -> Turn {
+pub fn waits() -> Turn {
     Turn::WaitFor(Arc::new(Notify::new()), "never")
 }
 
-async fn open(bench: &Bench) -> Option<Changes> {
+pub async fn open(bench: &Bench) -> Option<Changes> {
     let open = bench.core.open_changes(CHAT).await;
     open.expect("no run works")
 }
@@ -59,7 +59,7 @@ fn decide(decision: Decision) -> Decisions {
 }
 
 /// What the model was told in its latest input.
-fn last_input(bench: &Bench) -> String {
+pub fn last_input(bench: &Bench) -> String {
     let inputs = bench.script.inputs.lock().expect("no crash holds it");
     format!("{:?}", inputs.last().expect("it was asked").history)
 }
@@ -92,16 +92,13 @@ async fn an_undone_run_leaves_no_change_and_only_a_note_for_the_model() {
 }
 
 #[tokio::test]
-async fn finished_work_can_be_undone_until_the_next_message() {
-    let new_file = || run_program("sh", &["-c", "echo new > b.txt"]);
+async fn finished_work_can_be_undone() {
+    let new_file = run_program("sh", &["-c", "echo new > b.txt"]);
     let bench = bench(vec![
         change(),
-        new_file(),
+        new_file,
         Turn::Say("done"),
         Turn::Say("hello"),
-        run_program("sh", &["-c", "echo three > a.txt"]),
-        Turn::Say("done"),
-        Turn::Say("nothing"),
     ]);
     bench.run(request("change it")).await;
     let changes = open(&bench).await.expect("it can be undone");
@@ -119,11 +116,6 @@ async fn finished_work_can_be_undone_until_the_next_message() {
     assert!(!input.contains("change it"), "{input}");
     assert!(input.contains("the work was finished"), "{input}");
     assert_eq!(open(&bench).await, None, "nothing was changed");
-
-    bench.run(request("change it again")).await;
-    bench.run(request("a question")).await;
-    assert_eq!(open(&bench).await, None, "the next message keeps it");
-    assert_eq!(bench.text("a.txt").as_deref(), Some("three\n"));
 }
 
 #[tokio::test]
@@ -285,7 +277,10 @@ async fn real_and_virtual_changes_are_never_open_together() {
     let bench = super::support::bench(vec![change(), waits()]);
     stopped(&bench, 2).await;
     let run = request("go on").mode(Mode::Virtual).build();
-    refused(bench.core.start(run).await.err(), "unfinished run");
+    refused(
+        bench.core.start(run).await.err(),
+        "before you use virtual mode",
+    );
 }
 
 #[tokio::test]

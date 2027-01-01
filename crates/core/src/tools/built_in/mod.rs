@@ -6,7 +6,7 @@
 //! that follows every change. `investigating`, `debugging`, `repeating`, `finding_commits`,
 //! `reading_logs`, `profiling`, `reading_programs`, `reading_plans` and `specifying` hold those that belong to a skill, as does
 //! `check_workflow`. `trying_apps` starts apps, and `trying_pages` uses
-//! their pages in a browser. `start_agent` gives questions to other agents, and `ask_user` to the user. `workflow_step` is there only while the chat works on a workflow.
+//! their pages in a browser. `trying_windows` uses the windows of desktop apps. `start_agent` gives questions to other agents, and `ask_user` to the user. `workflow_step` is there only while the chat works on a workflow.
 //!
 //! Reading and searching ask a small model, when the user has set one, which lines or patterns matter. The expensive
 //! model then reads only those. Without a small model, or when it fails, the words of the request decide.
@@ -42,6 +42,7 @@ mod task_list;
 mod tests;
 mod trying_apps;
 mod trying_pages;
+mod trying_windows;
 mod workflow_step;
 
 pub use built_in_tools::BuiltInTools;

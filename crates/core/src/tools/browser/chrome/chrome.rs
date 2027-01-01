@@ -11,7 +11,7 @@ use super::{
     window::Window,
 };
 use crate::{
-    protocol::{Picture, RunScope},
+    protocol::{PageView, Picture, RunScope},
     tools::{Act, Browser, BrowserError, LogLine, NewPage, PageTree, PictureOf, Reading},
 };
 
@@ -96,6 +96,10 @@ impl Browser for Chrome {
 
     async fn picture(&self, of: PictureOf) -> Result<Picture, BrowserError> {
         self.window().await?.picture(of).await
+    }
+
+    async fn view(&self) -> Result<PageView, BrowserError> {
+        Ok(self.window().await?.view.clone())
     }
 
     fn log(&self, after: u64) -> Vec<LogLine> {

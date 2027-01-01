@@ -95,11 +95,28 @@ pub enum Fact {
     },
     /// The current step of the open workflow ended, and the next one opened.
     WorkflowStepEnded(DoneStep),
+    /// The app was tried while it ran, and did what it should as far as the tool can tell.
+    AppTried {
+        /// How.
+        by: AppTriedBy,
+    },
     /// A picture was taken, such as of a page. The model is shown it with the result. The events of a run leave it out, because
     /// the conversation has it.
     PictureTaken(Picture),
     /// The model has a question about the open workflow, and has to end its turn to ask it.
     WorkflowWaits,
+}
+
+/// How an app was tried.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppTriedBy {
+    /// It was sent requests.
+    Requests,
+    /// A page of it was used and checked, or looked at on a picture.
+    Page,
+    /// The same with its windows.
+    Window,
 }
 
 /// Where an investigation is.

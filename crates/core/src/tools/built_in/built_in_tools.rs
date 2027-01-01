@@ -25,15 +25,15 @@ use super::{
     start_agent::StartAgent,
     switch_skill::SwitchSkill,
     task_list::TaskList,
-    trying_apps::RunApp,
+    trying_apps::{Apps, RunApp},
     trying_pages::{LookAtPage, OpenPage, Pages, UsePage},
+    trying_windows::{LookAtWindow, UseMouse, UseWindow, Windows},
     workflow_step::EndStep,
 };
 use crate::{
-    protocol::{Jobs, RunScope, Tool},
+    protocol::{AppTriedBy, Jobs, RunScope, Tool},
     tools::{
-        Browser, Commands, Files, SmallModel, ToolEnvironment, ToolSource, ToolSourceError, Typed,
-        Workspace,
+        Commands, Files, SmallModel, ToolEnvironment, ToolSource, ToolSourceError, Typed, Workspace,
     },
 };
 
@@ -69,8 +69,11 @@ impl ToolSource for BuiltInTools {
             tools.push(Arc::new(Typed::new(ask_user)));
         }
         if let Some(commands) = &environment.workspace.commands {
-            let browser = environment.workspace.browser.as_ref();
-            tools.extend(command_tools(commands, outputs, jobs, browser));
+            let run_app = RunApp::new(commands.clone(), outputs.clone(), jobs.clone());
+            let apps = run_app.apps();
+            tools.extend(command_tools(commands, outputs, jobs));
+            tools.push(Arc::new(Typed::new(run_app)));
+            tools.extend(trying_tools(&environment.workspace, &apps, outputs));
             let project = environment.workspace.folder.clone();
             tools.extend(finding_tools(project, commands, outputs, jobs));
             let finish_task = FinishTask::new(&environment.workspace, commands, outputs);
@@ -126,28 +129,42 @@ fn spec_tools(workspace: &Workspace) -> Vec<Arc<dyn Tool>> {
     ]
 }
 
-/// The tools for commands, always in this order. Those for pages come last, and only when there is a browser.
+/// The tools for commands, always in this order.
 pub(super) fn command_tools(
     commands: &Arc<dyn Commands>,
     outputs: &Arc<KeptOutputs>,
     jobs: &Arc<dyn Jobs>,
-    browser: Option<&Arc<dyn Browser>>,
 ) -> Vec<Arc<dyn Tool>> {
     let run_command = RunCommand::new(commands.clone(), outputs.clone(), jobs.clone());
     let debugger = DebuggerTool::new(commands.clone(), outputs.clone(), jobs.clone());
-    let run_app = RunApp::new(commands.clone(), outputs.clone(), jobs.clone());
-    let apps = run_app.apps();
-    let mut tools: Vec<Arc<dyn Tool>> = vec![
+    vec![
         Arc::new(Typed::new(run_command)),
         Arc::new(Typed::new(BackgroundJob::new(jobs.clone()))),
         Arc::new(Typed::new(debugger)),
-        Arc::new(Typed::new(run_app)),
-    ];
-    if let Some(browser) = browser {
-        let pages = Arc::new(Pages::new(browser.clone(), outputs.clone()));
-        tools.push(Arc::new(Typed::new(OpenPage::new(pages.clone(), apps))));
+    ]
+}
+
+/// Those that use the started apps as a user would, always in this order. For pages there has to be a browser.
+fn trying_tools(
+    workspace: &Workspace,
+    apps: &Arc<Apps>,
+    outputs: &Arc<KeptOutputs>,
+) -> Vec<Arc<dyn Tool>> {
+    let mut tools: Vec<Arc<dyn Tool>> = Vec::new();
+    if let Some(browser) = workspace.browser.clone() {
+        let pages = Arc::new(Pages::new(browser, outputs.clone(), AppTriedBy::Page));
+        tools.push(Arc::new(Typed::new(OpenPage::new(
+            pages.clone(),
+            apps.clone(),
+        ))));
         tools.push(Arc::new(Typed::new(UsePage(pages.clone()))));
         tools.push(Arc::new(Typed::new(LookAtPage(pages))));
+    }
+    if let Some(desktop) = workspace.desktop.clone() {
+        let windows = Arc::new(Windows::new(desktop, apps.clone(), outputs.clone()));
+        tools.push(Arc::new(Typed::new(UseWindow(windows.clone()))));
+        tools.push(Arc::new(Typed::new(LookAtWindow(windows.clone()))));
+        tools.push(Arc::new(Typed::new(UseMouse(windows))));
     }
     tools
 }

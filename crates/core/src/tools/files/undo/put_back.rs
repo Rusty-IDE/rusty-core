@@ -113,8 +113,13 @@ impl Attempt {
         state.log.write(lines)
     }
 
+    /// Whether a file is not as it was before. When that cannot be found out, one may be.
+    pub fn has_changes(&self) -> bool {
+        self.changed(None).map_or(true, |files| !files.is_empty())
+    }
+
     /// Every file that is not as it was before the attempt, or at the point.
-    fn changed(&self, point: Option<&Point>) -> Result<Vec<ChangedFile>, ChangeRefused> {
+    pub(super) fn changed(&self, point: Option<&Point>) -> Result<Vec<ChangedFile>, ChangeRefused> {
         let mut state = self.state();
         if !state.log.finished {
             take_stock(self, &mut state);

@@ -17,7 +17,7 @@ pub struct Changes {
     pub place: Place,
     /// Whether commands may have changed more than this, because the workspace is too large or could not be read.
     pub may_be_more: bool,
-    /// Whether the run finished its work. Its changes count as kept then, and can be undone until the next message.
+    /// Whether the run finished its work. Its changes still wait for the user then.
     pub run_finished: bool,
 }
 

@@ -3,9 +3,9 @@
 use std::{env, ffi::OsString, path::Path, sync::Arc};
 
 use super::{
-    AskingBrowser, AskingCommands, AskingFiles, Browser, ChatChanges, Chrome, Commands, DiskFiles,
-    FileError, Files, Libraries, LocalCommands, OpenChanges, RecordingCommands, RecordingFiles,
-    WithLibraries,
+    AskingBrowser, AskingCommands, AskingDesktop, AskingFiles, Attempt, Browser, ChatChanges,
+    Chrome, Commands, Desktop, DiskFiles, FileError, Files, Libraries, LocalCommands, OpenChanges,
+    RecordingCommands, RecordingFiles, VirtualFiles, WithLibraries,
 };
 use crate::protocol::{Approver, ConversationId, EntryNumber, Mode};
 
@@ -24,6 +24,8 @@ pub struct Workspace {
     pub commands: Option<Arc<dyn Commands>>,
     /// A browser for pages on this computer. `None` when none is installed, or the run may not run commands.
     pub browser: Option<Arc<dyn Browser>>,
+    /// The windows of desktop apps. `None` when the app around the core has none to give, or the run may not run commands.
+    pub desktop: Option<Arc<dyn Desktop>>,
     /// Where commands look for programs, see [`LocalCommands::new`].
     pub search_path: Option<OsString>,
     /// What was changed since the work began.
@@ -39,6 +41,7 @@ pub struct WorkspaceFolder {
     files: DiskFiles,
     libraries: Arc<Libraries>,
     commands: Arc<LocalCommands>,
+    desktop: Option<Arc<dyn Desktop>>,
 }
 
 impl WorkspaceFolder {
@@ -55,7 +58,14 @@ impl WorkspaceFolder {
             commands: Arc::new(LocalCommands::new(folder.clone(), search_path)),
             files,
             folder: folder.into(),
+            desktop: None,
         })
+    }
+
+    /// Lets runs use the windows of the apps they start, through this. Optional. The user is asked before the mouse is used.
+    pub fn desktop(mut self, desktop: Arc<dyn Desktop>) -> Self {
+        self.desktop = Some(desktop);
+        self
     }
 
     /// Where the project is.
@@ -75,9 +85,7 @@ impl WorkspaceFolder {
         mode: Mode,
         approver: Arc<dyn Approver>,
     ) -> Result<Workspace, WorkspaceError> {
-        let changes = self.changes(conversation);
-        changes.begin(first)?;
-        let (attempt, virtual_files) = (changes.attempt()?, changes.virtual_files()?);
+        let (attempt, virtual_files) = self.begin(conversation, first)?;
         let folder = self.folder.clone();
         let search_path = self.commands.search_path();
         match mode {
@@ -86,16 +94,18 @@ impl WorkspaceFolder {
                 files: self.with_libraries(virtual_files.clone()),
                 commands: None,
                 browser: None,
+                desktop: None,
                 search_path,
                 changes: OpenChanges::Drafts(virtual_files),
             }),
             Mode::Virtual => Err(problem(
-                "an unfinished run changed files; keep or undo that before you use virtual mode",
+                "changes of this chat wait for you; keep or undo them before you use virtual mode",
             )),
             Mode::Execute | Mode::Plan if !virtual_files.is_empty() => Err(problem(
                 "changes of virtual mode wait for you; keep or undo them before you leave virtual mode",
             )),
             Mode::Execute | Mode::Plan => {
+                attempt.go_on()?;
                 let files = RecordingFiles::new(Arc::new(self.files.clone()), attempt.clone());
                 let commands = RecordingCommands::new(self.commands.clone(), attempt.clone());
                 Ok(Workspace {
@@ -103,14 +113,27 @@ impl WorkspaceFolder {
                     files: self.with_libraries(AskingFiles::new(Arc::new(files), approver.clone())),
                     commands: Some(Arc::new(AskingCommands::new(Arc::new(commands), approver.clone()))),
                     browser: Chrome::installed().map(|chrome| {
-                        let asking = AskingBrowser::new(Arc::new(chrome), approver);
+                        let asking = AskingBrowser::new(Arc::new(chrome), approver.clone());
                         Arc::new(asking) as Arc<dyn Browser>
+                    }),
+                    desktop: self.desktop.clone().map(|desktop| {
+                        Arc::new(AskingDesktop::new(desktop, approver)) as Arc<dyn Desktop>
                     }),
                     search_path,
                     changes: OpenChanges::Real(attempt),
                 })
             }
         }
+    }
+
+    fn begin(
+        &self,
+        conversation: ConversationId,
+        first: EntryNumber,
+    ) -> Result<(Attempt, VirtualFiles), FileError> {
+        let changes = self.changes(conversation);
+        changes.begin(first)?;
+        Ok((changes.attempt()?, changes.virtual_files()?))
     }
 
     fn with_libraries(&self, files: impl Files + 'static) -> Arc<dyn Files> {

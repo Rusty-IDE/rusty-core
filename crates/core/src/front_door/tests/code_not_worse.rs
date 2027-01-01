@@ -212,3 +212,25 @@ async fn an_analysis_that_does_not_work_never_holds_the_agent_up() {
     };
     assert!(events.iter().any(could_not), "{events:?}");
 }
+
+/// The user has not decided about the first changes yet, but this run did not make them.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_later_run_is_only_about_what_it_changed_itself() {
+    use super::support::run_program;
+    let turns = vec![
+        change(),
+        Turn::Say("done"),
+        Turn::Say("it stays"),
+        run_program("sh", &["-c", "exit 0"]),
+        Turn::Say("because"),
+        replace("two", "four"),
+        Turn::Say("done"),
+    ];
+    let (bench, analysis) = strict(turns);
+    bench.run(checked("change it")).await;
+    let events = bench.run(checked("why?")).await;
+    assert!(ended(&events).is_empty());
+    bench.run(checked("then four")).await;
+    assert_eq!(seen(&analysis)[2..], ["a.txt: two -> four"]);
+}

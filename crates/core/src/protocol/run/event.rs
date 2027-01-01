@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::protocol::{
     Approval, ApprovalRequest, BuildReport, CallDecision, CallId, CheckName, CheckReport,
     CompactionReport, ConversationId, Fact, GoalReview, JobInfo, JobResult, MessageId, ModelPick,
-    Picture, Reason, Rejection, ReplyEvent, RunId, RunPass, StopReason, Timestamp, Usage,
+    PageNews, Picture, Reason, Rejection, ReplyEvent, RunId, RunPass, StopReason, Timestamp, Usage,
     UserMessage,
 };
 
@@ -204,6 +204,13 @@ pub enum LiveEvent {
         call: CallId,
         /// The picture.
         picture: Picture,
+    },
+    /// A tool uses a page.
+    Page {
+        /// The call.
+        call: CallId,
+        /// What it does there.
+        news: PageNews,
     },
     /// Something the user should know, such as that a password was hidden from the model.
     Warning(Reason),

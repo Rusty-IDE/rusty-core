@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::support::Bench;
 use crate::{
-    protocol::{ToolOutcome, ToolProblem},
+    protocol::{AppTriedBy, Fact, ToolOutcome, ToolProblem},
     test_support::fake_browser::{picture, FakeBrowser},
     tools::{Act, ElementId, ElementState, LogKind, PageNode, PageTree, ServedBy},
 };
@@ -47,7 +47,7 @@ fn sign_in() -> PageTree {
     page("login", vec![node(8, "heading", "Sign in"), form])
 }
 
-fn orders() -> PageTree {
+pub fn orders() -> PageTree {
     page(
         "orders",
         vec![
@@ -146,8 +146,8 @@ async fn steps_are_done_in_order_and_names_are_never_used_again() {
         .steps(json!({ "steps": [{ "do": "click", "on": "e1" }] }))
         .await;
     assert_eq!(problem, Some(ToolProblem::WorkFailed));
-    assert!(text.contains("e1 is not on the page any more."), "{text}");
-    assert!(text.ends_with("The page is as before."), "{text}");
+    assert!(text.contains("e1 is not there any more."), "{text}");
+    assert!(text.ends_with("Everything looks as before."), "{text}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -159,10 +159,7 @@ async fn the_first_step_that_fails_ends_it() {
         { "do": "click", "on": "button New" },
     ]);
     let (_, text) = bench.steps(json!({ "steps": steps })).await;
-    assert!(
-        text.contains("2 things on the page fit link \"open\""),
-        "{text}"
-    );
+    assert!(text.contains("2 things fit link \"open\""), "{text}");
     assert!(
         text.contains("The 1 steps after it were not done."),
         "{text}"
@@ -179,7 +176,7 @@ async fn the_first_step_that_fails_ends_it() {
         ),
         (
             json!({ "do": "wait_for", "text": "Bye", "seconds": 1 }),
-            "Not so after 1 seconds. The page does not have the text \"Bye\".",
+            "Not so after 1 seconds. There is no text \"Bye\".",
         ),
         (json!({ "do": "press" }), "This step needs text."),
         (json!({ "do": "scroll" }), "Say where to scroll"),
@@ -208,7 +205,7 @@ async fn the_log_is_told_by_kind() {
     );
     assert_eq!(bench.look(json!({ "at": "text" })).await, "Welcome\nback");
     let text = bench.look(json!({ "at": "element", "on": "e99" })).await;
-    assert_eq!(text, "e99 is not on the page any more.");
+    assert_eq!(text, "e99 is not there any more.");
 }
 
 #[tokio::test(start_paused = true)]
@@ -240,4 +237,23 @@ async fn a_picture_is_part_of_the_result_and_shown_at_once() {
     let missing = json!({ "at": "picture", "on": "button \"Gone\"" });
     let (outcome, shown) = bench.picture(missing).await;
     assert!(matches!(outcome, ToolOutcome::Failed { .. }) && shown.is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_steps_that_check_something_count_as_a_test() {
+    let bench = Bench::new(Arc::new(FakeBrowser::with(vec![orders()])));
+    let click = json!({ "do": "click", "on": "button New" });
+    let sees = json!({ "do": "expect", "on": "button New" });
+    let fails = json!({ "do": "expect", "on": "button New", "is": "gone" });
+    for (steps, counts) in [
+        (json!([click]), false),
+        (json!([click, sees]), true),
+        (json!([sees, fails]), false),
+    ] {
+        let facts = bench.facts(json!({ "steps": steps })).await;
+        let tried = Fact::AppTried {
+            by: AppTriedBy::Page,
+        };
+        assert_eq!(facts.contains(&tried), counts, "{steps}");
+    }
 }

@@ -25,7 +25,10 @@ pub(super) async fn run_to_end(
 ) -> Result<CommandResult, CommandError> {
     let group = ProcessGroup::of(child.id());
     let mut printed = printed_by(&mut child);
-    output.send_modify(|output| output.started = true);
+    output.send_modify(|output| {
+        output.started = true;
+        output.process = child.id();
+    });
     let ended = follow(&mut child, &mut printed, output, limits, scope).await;
     let by_itself = matches!(ended, Ok(CommandEnd::Exited(_) | CommandEnd::Killed));
     if !by_itself {

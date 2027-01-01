@@ -9,11 +9,12 @@ use tokio::time::sleep;
 
 use super::{
     apps::{failed, App, Apps, NewApp},
-    requests::{client, AppRequest},
+    requests::{client, AppRequest, Reply},
 };
 use crate::{
     protocol::{
-        Access, Command, Jobs, RunScope, Timeout, ToolName, ToolOutcome, ToolProblem, WorkspacePath,
+        Access, AppTriedBy, Command, Fact, Jobs, RunScope, Timeout, ToolName, ToolOutcome,
+        ToolProblem, WorkspacePath,
     },
     tools::{built_in::running::KeptOutputs, Commands, ToolAbout, TypedTool},
 };
@@ -105,7 +106,7 @@ impl RunApp {
         &self,
         arguments: AppArguments,
         scope: &RunScope,
-    ) -> Result<String, ToolOutcome> {
+    ) -> Result<(String, Vec<Fact>), ToolOutcome> {
         let requests = arguments.requests;
         let (app, before) = match arguments.start {
             Some(start) if start.port.is_none() && !requests.is_empty() => {
@@ -127,10 +128,12 @@ impl RunApp {
             app.job.0,
             app.command.in_one_line()
         )];
-        told.extend(self.send(&requests, &app, scope).await?);
+        let replies = self.send(&requests, &app, scope).await?;
+        let facts = what_it_shows(&replies);
+        told.extend(replies.into_iter().map(|reply| reply.text));
         let printed = self.apps.printed(&app, before, scope).await;
         told.push(format!("It printed meanwhile:\n{printed}"));
-        Ok(told.join("\n\n"))
+        Ok((told.join("\n\n"), facts))
     }
 
     /// The answers, in order.
@@ -139,7 +142,7 @@ impl RunApp {
         requests: &[AppRequest],
         app: &App,
         scope: &RunScope,
-    ) -> Result<Vec<String>, ToolOutcome> {
+    ) -> Result<Vec<Reply>, ToolOutcome> {
         let mut answers = Vec::new();
         if requests.is_empty() {
             return Ok(answers);
@@ -158,6 +161,15 @@ impl RunApp {
         sleep(REACTION).await;
         Ok(answers)
     }
+}
+
+/// Trying the app counts only when it answered every request as it should.
+fn what_it_shows(replies: &[Reply]) -> Vec<Fact> {
+    let works = !replies.is_empty() && replies.iter().all(|reply| reply.app_works);
+    let tried = Fact::AppTried {
+        by: AppTriedBy::Requests,
+    };
+    works.then_some(tried).into_iter().collect()
 }
 
 fn bad(text: &str) -> ToolOutcome {
@@ -185,10 +197,7 @@ impl TypedTool for RunApp {
 
     async fn run(&self, arguments: AppArguments, scope: &RunScope) -> ToolOutcome {
         match self.try_out(arguments, scope).await {
-            Ok(text) => ToolOutcome::Done {
-                text,
-                facts: Vec::new(),
-            },
+            Ok((text, facts)) => ToolOutcome::Done { text, facts },
             Err(why) => why,
         }
     }

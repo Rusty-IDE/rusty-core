@@ -101,6 +101,7 @@ impl Approver for NoLines {
         match request.action {
             Action::TypeLine { .. } => Approval::Refused(None),
             Action::OpenPage { .. }
+            | Action::UseMouse { .. }
             | Action::RunCommand(_)
             | Action::ChangeFiles(_)
             | Action::EndStep { .. } => Approval::Once,

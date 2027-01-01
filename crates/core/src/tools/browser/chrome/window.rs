@@ -9,11 +9,13 @@ use serde_json::{json, Value};
 
 use super::{
     events::{heard, only_documents},
+    live::{self, Live},
     program::Running,
     tree::nodes_of,
     watched::Watched,
     wire::Wire,
 };
+use crate::protocol::PageView;
 use crate::tools::{Act, BrowserError, NewPage, PageNode, PageTree, Reading, Showing};
 
 /// How long a page may take to load. Many apps are compiled when their first page is opened.
@@ -29,6 +31,8 @@ pub struct Window {
     session: String,
     pub(super) watched: Arc<Watched>,
     showing: Mutex<Showing>,
+    /// How the page looks, until Chrome is gone.
+    pub view: PageView,
     /// Is dropped after the wire, so that Chrome can end by itself before it is stopped.
     _running: Running,
 }
@@ -38,7 +42,11 @@ impl Window {
     pub async fn new(mut running: Running, watched: Arc<Watched>) -> Result<Self, BrowserError> {
         let (output, input) = running.pipes().ok_or(BrowserError::NoPage)?;
         let hears = watched.clone();
-        let wire = Wire::new(output, input, move |happened| heard(happened, &hears));
+        let (live, frames) = Live::new();
+        let wire = Wire::new(output, input, move |happened| match live.take(happened) {
+            Ok(reaction) => vec![reaction],
+            Err(other) => heard(other, &hears),
+        });
         let all = wire.ask("Target.getTargets", json!({}), None).await?;
         let mut all = all["targetInfos"].as_array().into_iter().flatten();
         let page = all.find(|target| target["type"] == "page");
@@ -61,13 +69,14 @@ impl Window {
                 height: 0,
                 dark: false,
             }),
+            view: PageView::new(frames),
             _running: running,
         };
         window.follow().await?;
         Ok(window)
     }
 
-    /// Asks Chrome to tell what happens on the page, and to wait before it loads a document.
+    /// Asks Chrome to tell what happens on the page and how it looks, and to wait before it loads a document.
     async fn follow(&self) -> Result<(), BrowserError> {
         for what in [
             "Page.enable",
@@ -77,7 +86,9 @@ impl Window {
         ] {
             self.ask(what, json!({})).await?;
         }
-        self.ask("Fetch.enable", only_documents()).await.map(drop)
+        self.ask("Fetch.enable", only_documents()).await?;
+        let live = self.ask("Page.startScreencast", live::wanted()).await;
+        live.map(drop)
     }
 
     /// Sends a command for the page.

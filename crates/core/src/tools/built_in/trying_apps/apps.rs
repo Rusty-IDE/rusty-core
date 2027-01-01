@@ -25,6 +25,8 @@ pub struct App {
     pub command: Command,
     /// Where it can be reached. No other program was there before it started.
     pub port: Option<u16>,
+    /// The number of its first process, as far as the system tells.
+    pub process: Option<u32>,
 }
 
 /// How an app is started, and how one sees that it is ready.
@@ -82,8 +84,10 @@ impl Apps {
             kind: JobKind::UntilStopped,
             takes_input: false,
         };
+        let opened = open.open(self.jobs.as_ref(), scope).await?;
         let app = App {
-            job: open.open(self.jobs.as_ref(), scope).await?.job,
+            job: opened.info.job,
+            process: opened.process,
             command: new.command.clone(),
             port: new.port,
         };

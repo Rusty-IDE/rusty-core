@@ -1,4 +1,5 @@
-//! Undoes everything an attempt changed in the workspace. An attempt is a run and every "continue" after it.
+//! Undoes everything an attempt changed in the workspace. An attempt is every run until the user
+//! has decided about the changes.
 //!
 //! [`RecordingFiles`] and [`RecordingCommands`] stand in front of the real ones. They tell the [`Attempt`] what is about
 //! to change, and it keeps the originals in a folder of its own:
@@ -7,11 +8,11 @@
 //! originals/   every file as it was before the attempt changed it first
 //! copy/        the workspace as it was when it was last looked at
 //! log          what was changed, one line each
-//! points/      the changed files as they were at the end of a milestone, see `points.rs`
+//! points/      the changed files as they were at the end of a milestone, or when the last run began, see `points.rs`
 //! ```
 //!
 //! `log.rs` reads and writes the log, `kept_files.rs` the folders. `stock.rs` finds what commands changed, and
-//! `put_back.rs` undoes everything.
+//! `put_back.rs` undoes everything, and `parts.rs` keeps or undoes a part of one file.
 //!
 //! # Why it is built this way
 //! Changes go to the disk at once, because commands and checks see only what is there. A tool says what it will change,
@@ -34,6 +35,7 @@
 mod attempt;
 mod kept_files;
 mod log;
+mod parts;
 mod points;
 mod put_back;
 mod recording_commands;
@@ -44,5 +46,6 @@ mod tests;
 
 pub use attempt::Attempt;
 pub use log::ChangedBy;
+pub use parts::{Part, PartChoice};
 pub use recording_commands::RecordingCommands;
 pub use recording_files::RecordingFiles;

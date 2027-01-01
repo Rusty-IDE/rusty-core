@@ -10,7 +10,7 @@ const LONGEST: usize = 300;
 pub fn outline(tree: &PageTree, numbers: &mut Numbers) -> String {
     let mut lines = vec![format!("{} ({})", tree.address, quoted(&tree.title))];
     if tree.nodes.is_empty() {
-        lines.push("The page is empty.".into());
+        lines.push("There is nothing on it.".into());
     }
     write(&tree.nodes, 0, numbers, &mut lines);
     lines.join("\n")

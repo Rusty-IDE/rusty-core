@@ -44,7 +44,7 @@ impl Target {
                 let element = numbers.element(*number);
                 let mut found = all.iter().copied();
                 let found = found.find(|node| element.is_some() && node.element == element);
-                return found.ok_or_else(|| format!("e{number} is not on the page any more."));
+                return found.ok_or_else(|| format!("e{number} is not there any more."));
             }
             Self::Called { role, name } => (role, name.to_lowercase()),
         };
@@ -61,14 +61,14 @@ impl Target {
         match fitting.as_slice() {
             [one] => Ok(one),
             [] => Err(format!(
-                "There is no {role} {name:?} on the page. Name it as in the outline, such as e3 or button \"Save\"."
+                "There is no {role} {name:?}. Name it as in the outline, such as e3 or button \"Save\"."
             )),
             several => {
                 let named = several.iter().take(MOST_NAMED).filter_map(|node| {
                     Some(format!("e{} {:?}", numbers.of(node.element?), node.name))
                 });
                 Err(format!(
-                    "{} things on the page fit {role} {name:?}: {}. Say which one.",
+                    "{} things fit {role} {name:?}: {}. Say which one.",
                     several.len(),
                     named.collect::<Vec<_>>().join(", ")
                 ))

@@ -88,6 +88,14 @@ pub fn client() -> Result<Client, String> {
     client.build().map_err(|error| error.to_string())
 }
 
+/// What came back for a request.
+pub struct Reply {
+    /// For the model.
+    pub text: String,
+    /// Whether the app answered, and not with an error of its own. Refusing a wrong request is right.
+    pub app_works: bool,
+}
+
 impl AppRequest {
     /// Sends it, and writes down the answer for the model. A request that fails is an answer too.
     pub async fn send(
@@ -96,14 +104,20 @@ impl AppRequest {
         port: u16,
         outputs: &KeptOutputs,
         scope: &RunScope,
-    ) -> String {
+    ) -> Reply {
         let method = Method::from(self.method);
         let title = format!("{method} /{}", self.path.trim_start_matches('/'));
         let began = Instant::now();
         let answer = match self.answer(client, method, port).await {
             Ok(answer) => answer,
-            Err(error) => return format!("{title}: no answer. {}", cause(&error)),
+            Err(error) => {
+                return Reply {
+                    text: format!("{title}: no answer. {}", cause(&error)),
+                    app_works: false,
+                }
+            }
         };
+        let app_works = !answer.status().is_server_error();
         let about = format!(
             "{title}: {} ({} ms)",
             answer.status(),
@@ -116,7 +130,10 @@ impl AppRequest {
         };
         let parts = [about, headers, body];
         let parts = parts.into_iter().filter(|part| !part.is_empty());
-        parts.collect::<Vec<_>>().join("\n")
+        Reply {
+            text: parts.collect::<Vec<_>>().join("\n"),
+            app_works,
+        }
     }
 
     async fn answer(

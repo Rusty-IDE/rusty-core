@@ -14,7 +14,8 @@ Begin by putting your steps on the task list, then:
 4. Run the new test, and then the others that belong to this code. blast_radius, if you have it, names them.
    When the mistake showed only sometimes, one run proves nothing. See with repeat how often it fails before the correction, and
    run it as often afterwards as repeat says.
-   When the mistake shows in a running app, see with run_app that it is gone.
+   When the mistake shows in a running app, see with run_app that it is gone. When it shows on a page, do there with use_page
+   what the user did, before the correction and after it.
 5. Search for the same mistake in similar places, with helpers when there are many. Correct those that are part of the
    request, and tell the user about the rest.
 

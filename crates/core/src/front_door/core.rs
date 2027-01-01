@@ -4,7 +4,7 @@ use std::{cmp::Reverse, sync::Arc};
 
 use super::{
     parts::CoreParts,
-    settle::{go_back, keep_changes, open_changes, undo_changes},
+    settle::{go_back, keep_changes, open_changes, settle_part, undo_changes},
     start_run::start_run,
     RunHandle, SettleError, StartError,
 };
@@ -18,7 +18,7 @@ use crate::{
     recipe::Recipe,
     session::{close_broken_runs, DeleteError},
     skills::FoundSkills,
-    tools::{Changes, Decisions, LastingJobs},
+    tools::{Changes, Decisions, LastingJobs, Part, PartChoice},
     workflows::FoundWorkflows,
 };
 
@@ -191,8 +191,8 @@ impl Core {
         Ok(kept.map_err(|problem| StoreError::Unavailable(problem.to_string()))?)
     }
 
-    /// Work of a chat that the user can still keep or undo: of its last run, or of virtual mode. `None` when
-    /// there is none. `Changes::run_finished` says whether it is done. If not, the next message goes on with it, so the app may show this and need not ask.
+    /// Work of a chat that the user can still keep or undo: of every run since the user decided last, or of virtual mode. `None` when
+    /// there is none. `Changes::run_finished` says whether it is done. The next message goes on with it, so the app may show this and need not ask.
     ///
     /// Fails with `InUse` while a run works in the chat. For a moment no run can start there.
     pub async fn open_changes(
@@ -224,6 +224,19 @@ impl Core {
         decisions: &Decisions,
     ) -> Result<(), SettleError> {
         undo_changes(conversation, decisions, &self.parts).await
+    }
+
+    /// Keeps or undoes a part of what was changed in one file, such as single lines. The rest stays open. Undoing tells the model, which
+    /// still knows the chat. Changes of virtual mode have no parts.
+    ///
+    /// Fails with `NotDecided` when the file is not as the user saw it.
+    pub async fn settle_part(
+        &self,
+        conversation: ConversationId,
+        choice: PartChoice,
+        part: Part,
+    ) -> Result<(), SettleError> {
+        settle_part(conversation, choice, part, &self.parts).await
     }
 
     /// Goes back to the end of a milestone of a plan, see [`DoneStep::point`](crate::protocol::DoneStep). The files are as they were

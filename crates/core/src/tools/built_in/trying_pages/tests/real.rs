@@ -15,7 +15,7 @@ use crate::tools::Chrome;
 const APP: &str = include_str!("app.html");
 
 /// Serves the app on a free port until the test ends.
-async fn serve() -> String {
+pub async fn serve() -> String {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .expect("a port is free");

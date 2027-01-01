@@ -2,6 +2,7 @@
 
 mod commands;
 mod crashes;
+mod parts;
 mod points;
 mod support;
 mod tools;

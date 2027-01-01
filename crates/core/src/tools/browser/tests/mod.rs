@@ -4,6 +4,7 @@ mod addresses;
 mod asking;
 mod events;
 mod keys;
+mod live;
 mod picture;
 mod tree;
 mod wire;
