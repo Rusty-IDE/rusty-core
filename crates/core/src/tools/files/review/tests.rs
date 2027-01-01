@@ -28,7 +28,10 @@ async fn change(
     let asked = answers.asked().into_iter();
     let risks = asked.flat_map(|request| match request.action {
         Action::ChangeFiles(risks) => risks,
-        other @ (Action::RunCommand(_) | Action::TypeLine { .. } | Action::EndStep { .. }) => {
+        other @ (Action::OpenPage { .. }
+        | Action::RunCommand(_)
+        | Action::TypeLine { .. }
+        | Action::EndStep { .. }) => {
             panic!("{other:?}")
         }
     });

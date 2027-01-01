@@ -29,7 +29,7 @@ const REACTION: Duration = Duration::from_millis(300);
 
 /// Starts an app, and sends it requests.
 pub struct RunApp {
-    apps: Apps,
+    apps: Arc<Apps>,
     outputs: Arc<KeptOutputs>,
 }
 
@@ -91,9 +91,14 @@ impl RunApp {
         jobs: Arc<dyn Jobs>,
     ) -> Self {
         Self {
-            apps: Apps::new(commands, outputs.clone(), jobs),
+            apps: Arc::new(Apps::new(commands, outputs.clone(), jobs)),
             outputs,
         }
+    }
+
+    /// The apps it started.
+    pub fn apps(&self) -> Arc<Apps> {
+        self.apps.clone()
     }
 
     async fn try_out(

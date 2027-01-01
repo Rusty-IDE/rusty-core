@@ -51,6 +51,7 @@ and still has to be looked over.
 | | `ChatChanges` | type | one: what is still open in a chat |
 | | `Files` | trait | `DiskFiles`, `VirtualFiles`, `AskingFiles` in front of the first, `WithLibraries` in front of all |
 | | `Commands` | trait | `LocalCommands`, `AskingCommands` around it, recorded results |
+| | `Browser` | trait | `Chrome`, `AskingBrowser` around it, a fake |
 | | `SubAgents` | trait | the session's, fixed answers |
 | | `WorkspaceFolder` | type | one: the folder of a project |
 | | `Jobs`, `JobWork` | traits | the core's own, a fake |
@@ -389,6 +390,10 @@ Code: [`protocol/tools/tool.rs`](crates/core/src/protocol/tools/tool.rs), [`prot
 - **`CheckKind::finds_out` divides the checks.** Correcting format or lint and installing answer DONE and leave no `CheckRan` fact.
 - **`run_app`** ([`trying_apps`](crates/core/src/tools/built_in/trying_apps/mod.rs)) starts an app as a background job, waits for
   its port or a text, sends requests to `localhost` and shows what the app printed meanwhile. The app ends with the run.
+- **`open_page`, `use_page` and `look_at_page`** ([`trying_pages`](crates/core/src/tools/built_in/trying_pages/mod.rs)) use the pages of
+  an app in the user's Chrome, with an empty profile. The model reads an outline and no picture. They go through
+  [`Browser`](crates/core/src/tools/browser/mod.rs), which opens only pages on this computer. `AskingBrowser` asks with
+  `Action::OpenPage`, except for an app that `run_app` started in this run. They are offered only when a browser is installed.
 - **A check answers PASSED, FAILED or DID NOT RUN.** The last says nothing about the code: a missing program, a time
   limit, a refusal, or a test filter that fits nothing. Only the first two become a `CheckRan` fact, which names the
   project so that a finish check knows whether every changed one was checked.

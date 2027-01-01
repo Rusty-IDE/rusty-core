@@ -100,9 +100,10 @@ impl Approver for NoLines {
     async fn approve(&self, request: ApprovalRequest, _: &RunScope) -> Approval {
         match request.action {
             Action::TypeLine { .. } => Approval::Refused(None),
-            Action::RunCommand(_) | Action::ChangeFiles(_) | Action::EndStep { .. } => {
-                Approval::Once
-            }
+            Action::OpenPage { .. }
+            | Action::RunCommand(_)
+            | Action::ChangeFiles(_)
+            | Action::EndStep { .. } => Approval::Once,
         }
     }
 }

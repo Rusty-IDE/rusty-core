@@ -26,5 +26,6 @@ pub use debuggers::{debugger_of, Debugger};
 pub(crate) use installed::is_installed;
 pub use interface::{CommandEnd, CommandError, CommandResult, Commands};
 pub use local_commands::LocalCommands;
+pub(in crate::tools) use process_group::ProcessGroup;
 pub use risk::{offered_grant, rate};
 pub use talk::{Line, Printed, Talk};

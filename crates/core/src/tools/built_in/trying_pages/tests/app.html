@@ -1,0 +1,26 @@
+<!doctype html>
+<title>Shop</title>
+<style>#cover { position: fixed; left: 0; bottom: 0; width: 300px; height: 60px; background: red }
+#under { position: fixed; left: 10px; bottom: 10px } h1 { color: rgb(1, 2, 3) }</style>
+<h1>Sign in</h1>
+<label>Email <input id="email" value="old"></label>
+<label>Day <input type="date" id="day"></label>
+<label><input type="checkbox" id="stay" style="opacity: 0; width: 0; height: 0; margin: 0"> Stay</label>
+<select aria-label="Size"><option>Small</option><option>Large</option></select>
+<button id="go" disabled>Continue</button>
+<button onclick="out.textContent = confirm('Delete?') ? 'deleted' : 'kept'">Delete</button>
+<button onclick="window.open('/other')">Window</button>
+<button onclick="fetch('/missing'); console.log('hello', 1); setTimeout(() => { throw new Error('broken') })">Break</button>
+<div onclick="out.textContent = 'plain clicked'">Plain</div>
+<a href="/away">Away</a>
+<a href="/second">Second</a>
+<button id="under">Under</button><div id="cover"></div>
+<p id="out"></p>
+<iframe src="/frame" title="Inner"></iframe>
+<script>
+  const out = document.getElementById("out"), go = document.getElementById("go");
+  email.oninput = () => { go.disabled = !email.value.includes("@"); };
+  email.onkeydown = (event) => { if (event.key === "Enter") out.textContent = "entered " + email.value; };
+  go.onclick = (event) => setTimeout(() => { out.textContent = "welcome " + email.value + " " + event.isTrusted; }, 700);
+  document.body.append(matchMedia("(prefers-color-scheme: dark)").matches ? "is dark " : "is light ", innerWidth + " wide");
+</script>

@@ -26,12 +26,14 @@ use super::{
     switch_skill::SwitchSkill,
     task_list::TaskList,
     trying_apps::RunApp,
+    trying_pages::{LookAtPage, OpenPage, Pages, UsePage},
     workflow_step::EndStep,
 };
 use crate::{
     protocol::{Jobs, RunScope, Tool},
     tools::{
-        Commands, Files, SmallModel, ToolEnvironment, ToolSource, ToolSourceError, Typed, Workspace,
+        Browser, Commands, Files, SmallModel, ToolEnvironment, ToolSource, ToolSourceError, Typed,
+        Workspace,
     },
 };
 
@@ -67,7 +69,8 @@ impl ToolSource for BuiltInTools {
             tools.push(Arc::new(Typed::new(ask_user)));
         }
         if let Some(commands) = &environment.workspace.commands {
-            tools.extend(command_tools(commands, outputs, jobs));
+            let browser = environment.workspace.browser.as_ref();
+            tools.extend(command_tools(commands, outputs, jobs, browser));
             let project = environment.workspace.folder.clone();
             tools.extend(finding_tools(project, commands, outputs, jobs));
             let finish_task = FinishTask::new(&environment.workspace, commands, outputs);
@@ -123,21 +126,30 @@ fn spec_tools(workspace: &Workspace) -> Vec<Arc<dyn Tool>> {
     ]
 }
 
-/// The tools for commands, always in this order.
+/// The tools for commands, always in this order. Those for pages come last, and only when there is a browser.
 pub(super) fn command_tools(
     commands: &Arc<dyn Commands>,
     outputs: &Arc<KeptOutputs>,
     jobs: &Arc<dyn Jobs>,
+    browser: Option<&Arc<dyn Browser>>,
 ) -> Vec<Arc<dyn Tool>> {
     let run_command = RunCommand::new(commands.clone(), outputs.clone(), jobs.clone());
     let debugger = DebuggerTool::new(commands.clone(), outputs.clone(), jobs.clone());
     let run_app = RunApp::new(commands.clone(), outputs.clone(), jobs.clone());
-    vec![
+    let apps = run_app.apps();
+    let mut tools: Vec<Arc<dyn Tool>> = vec![
         Arc::new(Typed::new(run_command)),
         Arc::new(Typed::new(BackgroundJob::new(jobs.clone()))),
         Arc::new(Typed::new(debugger)),
         Arc::new(Typed::new(run_app)),
-    ]
+    ];
+    if let Some(browser) = browser {
+        let pages = Arc::new(Pages::new(browser.clone(), outputs.clone()));
+        tools.push(Arc::new(Typed::new(OpenPage::new(pages.clone(), apps))));
+        tools.push(Arc::new(Typed::new(UsePage(pages.clone()))));
+        tools.push(Arc::new(Typed::new(LookAtPage(pages))));
+    }
+    tools
 }
 
 /// Those that find the cause of a problem, always in this order.

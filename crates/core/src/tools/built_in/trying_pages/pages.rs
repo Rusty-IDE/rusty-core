@@ -1,0 +1,195 @@
+//! The page that the three tools share.
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use super::{numbers::Numbers, outline::outline, target::Target};
+use crate::{
+    protocol::{RunScope, ToolOutcome, ToolProblem},
+    tools::{
+        built_in::running::KeptOutputs, Browser, BrowserError, LogKind, LogLine, PageNode, PageTree,
+    },
+};
+
+/// The most lines of a text that the model is shown. The start of a page matters more than its end.
+const MOST_LINES: usize = 250;
+
+/// The most bytes of it.
+const MOST_BYTES: usize = 24_000;
+
+/// The most lines about what happened after one call.
+const MOST_NEWS: usize = 20;
+
+/// The page of one run, and what the model knows about it.
+pub struct Pages {
+    pub(super) browser: Arc<dyn Browser>,
+    outputs: Arc<KeptOutputs>,
+    known: Mutex<Known>,
+}
+
+/// What the model knows.
+#[derive(Default)]
+struct Known {
+    numbers: Numbers,
+    document: String,
+    outline: String,
+    /// The last line of the log that it was told.
+    told: u64,
+}
+
+impl Pages {
+    /// Uses this browser, and keeps long texts.
+    pub fn new(browser: Arc<dyn Browser>, outputs: Arc<KeptOutputs>) -> Self {
+        Self {
+            browser,
+            outputs,
+            known: Mutex::default(),
+        }
+    }
+
+    fn known(&self) -> MutexGuard<'_, Known> {
+        self.known.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What is on the page now.
+    pub(super) async fn look(&self) -> Result<PageTree, BrowserError> {
+        let tree = self.browser.look().await?;
+        let mut known = self.known();
+        if known.document != tree.document {
+            known.numbers.forget();
+            known.document.clone_from(&tree.document);
+        }
+        Ok(tree)
+    }
+
+    /// The thing on the page that the model named. The error is for the model.
+    pub(super) fn find<'a>(
+        &self,
+        target: &str,
+        tree: &'a PageTree,
+    ) -> Result<&'a PageNode, String> {
+        let mut known = self.known();
+        Target::new(target).find(&tree.nodes, &mut known.numbers)
+    }
+
+    /// The whole page as text.
+    pub(super) fn outline(&self, tree: &PageTree, scope: &RunScope) -> String {
+        let text = {
+            let mut known = self.known();
+            let text = outline(tree, &mut known.numbers);
+            known.outline.clone_from(&text);
+            text
+        };
+        self.shown("the page", &text, scope)
+    }
+
+    /// The page after something was done, and what happened meanwhile.
+    pub(super) async fn report(&self, scope: &RunScope) -> Result<String, BrowserError> {
+        let before = self.known().outline.clone();
+        let tree = self.look().await?;
+        let page = self.outline(&tree, scope);
+        let page = if self.known().outline == before {
+            "The page is as before.".into()
+        } else {
+            page
+        };
+        Ok(format!("{page}{}", self.news()))
+    }
+
+    /// What went wrong since the model was last told, or what the browser did by itself. Empty when there is nothing.
+    pub(super) fn news(&self) -> String {
+        let mut known = self.known();
+        let lines = self.browser.log(known.told);
+        known.told = lines.last().map_or(known.told, |line| line.number);
+        let matters = |line: &&LogLine| match line.kind {
+            LogKind::Error | LogKind::FailedRequest | LogKind::Notice => true,
+            LogKind::Message | LogKind::Request => false,
+        };
+        let lines: Vec<_> = lines.iter().filter(matters).map(in_words).collect();
+        if lines.is_empty() {
+            return String::new();
+        }
+        let more = lines.len().saturating_sub(MOST_NEWS);
+        let more = match more {
+            0 => String::new(),
+            more => format!("\n[{more} more; look_at_page shows them]"),
+        };
+        let shown: Vec<_> = lines.into_iter().take(MOST_NEWS).collect();
+        format!("\n\nMeanwhile:\n{}{more}", shown.join("\n"))
+    }
+
+    /// The start of a text. When it is long, all of it is kept for `read_output`.
+    pub(super) fn shown(&self, what: &str, text: &str, scope: &RunScope) -> String {
+        let mut short = String::new();
+        for line in text.lines().take(MOST_LINES) {
+            if short.len() + line.len() > MOST_BYTES {
+                break;
+            }
+            short += line;
+            short.push('\n');
+        }
+        let all = text.lines().count();
+        let shown = short.lines().count();
+        if shown == all {
+            return short.trim_end().into();
+        }
+        let number = self.outputs.keep(scope.conversation, what.into(), text);
+        format!("{short}[{shown} of {all} lines; read_output {number} has all of them]")
+    }
+}
+
+/// A line of the log for the model.
+pub(super) fn in_words(line: &LogLine) -> String {
+    let kind = match line.kind {
+        LogKind::Message => "console",
+        LogKind::Error => "error",
+        LogKind::Request => "request",
+        LogKind::FailedRequest => "failed request",
+        LogKind::Notice => "notice",
+    };
+    format!("- {kind}: {}", line.text)
+}
+
+/// What the model is told when the browser did not do it.
+pub(super) fn not_done(error: BrowserError) -> ToolOutcome {
+    let (problem, text) = match error {
+        BrowserError::Cancelled => return ToolOutcome::Stopped { facts: Vec::new() },
+        BrowserError::Refused(why) => {
+            let why = why.map_or_else(String::new, |why| format!(": {}", why.0));
+            let text =
+                format!("The page was refused{why}. Do not try to reach the same in another way.");
+            (ToolProblem::Refused, text)
+        }
+        BrowserError::NoPage => (
+            ToolProblem::BadArguments,
+            "No page is open, or the user closed the browser. Open one with open_page.".into(),
+        ),
+        BrowserError::Failed(why) => (ToolProblem::WorkFailed, why),
+    };
+    failed(problem, text)
+}
+
+pub(super) fn failed(problem: ToolProblem, text: String) -> ToolOutcome {
+    ToolOutcome::Failed {
+        problem,
+        text,
+        facts: Vec::new(),
+    }
+}
+
+/// The outcome of work that ends when the run is cancelled.
+pub(super) async fn finish(
+    work: impl std::future::Future<Output = Result<String, ToolOutcome>>,
+    scope: &RunScope,
+) -> ToolOutcome {
+    let done = tokio::select! {
+        () = scope.cancel.cancelled() => return ToolOutcome::Stopped { facts: Vec::new() },
+        done = work => done,
+    };
+    match done {
+        Ok(text) => ToolOutcome::Done {
+            text,
+            facts: Vec::new(),
+        },
+        Err(outcome) => outcome,
+    }
+}

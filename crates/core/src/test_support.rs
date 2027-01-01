@@ -1,6 +1,7 @@
 //! What the tests of several modules need.
 
 pub mod built_in_specs;
+pub mod fake_browser;
 pub mod fake_model;
 pub mod fake_provider;
 

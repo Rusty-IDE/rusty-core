@@ -3,8 +3,9 @@
 use std::{env, ffi::OsString, path::Path, sync::Arc};
 
 use super::{
-    AskingCommands, AskingFiles, ChatChanges, Commands, DiskFiles, FileError, Files, Libraries,
-    LocalCommands, OpenChanges, RecordingCommands, RecordingFiles, WithLibraries,
+    AskingBrowser, AskingCommands, AskingFiles, Browser, ChatChanges, Chrome, Commands, DiskFiles,
+    FileError, Files, Libraries, LocalCommands, OpenChanges, RecordingCommands, RecordingFiles,
+    WithLibraries,
 };
 use crate::protocol::{Approver, ConversationId, EntryNumber, Mode};
 
@@ -21,6 +22,8 @@ pub struct Workspace {
     /// Its commands. `None` when the run may not run any, such as in virtual mode, where they would use the real
     /// files. A tool that can work without them then does.
     pub commands: Option<Arc<dyn Commands>>,
+    /// A browser for pages on this computer. `None` when none is installed, or the run may not run commands.
+    pub browser: Option<Arc<dyn Browser>>,
     /// Where commands look for programs, see [`LocalCommands::new`].
     pub search_path: Option<OsString>,
     /// What was changed since the work began.
@@ -82,6 +85,7 @@ impl WorkspaceFolder {
                 folder,
                 files: self.with_libraries(virtual_files.clone()),
                 commands: None,
+                browser: None,
                 search_path,
                 changes: OpenChanges::Drafts(virtual_files),
             }),
@@ -97,7 +101,11 @@ impl WorkspaceFolder {
                 Ok(Workspace {
                     folder,
                     files: self.with_libraries(AskingFiles::new(Arc::new(files), approver.clone())),
-                    commands: Some(Arc::new(AskingCommands::new(Arc::new(commands), approver))),
+                    commands: Some(Arc::new(AskingCommands::new(Arc::new(commands), approver.clone()))),
+                    browser: Chrome::installed().map(|chrome| {
+                        let asking = AskingBrowser::new(Arc::new(chrome), approver);
+                        Arc::new(asking) as Arc<dyn Browser>
+                    }),
                     search_path,
                     changes: OpenChanges::Real(attempt),
                 })

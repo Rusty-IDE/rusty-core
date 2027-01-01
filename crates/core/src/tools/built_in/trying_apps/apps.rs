@@ -127,6 +127,13 @@ impl Apps {
         started.find(|app| running.contains(&app.job) && job.is_none_or(|job| job == app.job.0))
     }
 
+    /// Whether an app of this run has this port.
+    pub fn has_port(&self, port: u16) -> bool {
+        let running: Vec<_> = self.jobs.running().iter().map(|info| info.job).collect();
+        let mut started = self.started().into_iter();
+        started.any(|app| app.port == Some(port) && running.contains(&app.job))
+    }
+
     /// How many bytes it printed so far.
     pub async fn total(&self, app: &App) -> usize {
         match self.jobs.status(app.job).await {

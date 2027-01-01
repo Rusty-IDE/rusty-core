@@ -110,6 +110,7 @@ Code sketches show the intended shape. Names and signatures may change once they
 | `background_job` waits for a text or an open port, at most 10 minutes, and types lines into a program. The user is asked about each line | Built, to be confirmed |
 | `run_check` also corrects format and lint and installs what the project needs. These say DONE, and prove nothing about the code | Built, to be confirmed |
 | `run_app` starts an app, waits until it is ready and sends it requests, only to this computer. Every skill has it, because `build` is the usual one and needs it | Built, to be confirmed |
+| `open_page`, `use_page` and `look_at_page` use the pages of an app on this computer in the Chrome that the user has, in a window they see. The user is asked about an app that `run_app` did not start. Pictures come later | Built, to be confirmed |
 | `repeat` runs a command up to 1000 times and says how often it failed, and how many passes prove a correction. It can compare two | Built, to be confirmed |
 | `find_commit` finds the commit that broke something, in a copy of the repository. Both ends are tried first | Built, to be confirmed |
 | `read_log` reads logs of any size and shows each kind of error once | Built, to be confirmed |

@@ -3,8 +3,8 @@
 //! # What it does
 //! Holds the tools and the one path every call takes: find, permit, read, check, run, report.
 //!
-//! `built_in` holds the tools themselves, `calls` handles one tool call, `files`, `commands` and `jobs` are what tools
-//! work with, and the files beside them say how a tool is written and where tools come from.
+//! `built_in` holds the tools themselves, `calls` handles one tool call, `files`, `commands`, `browser` and `jobs` are
+//! what tools work with, and the files beside them say how a tool is written and where tools come from.
 //!
 //! # State it owns
 //! None in most tools. Background jobs belong to a run. The full output of commands is kept until the app closes.
@@ -27,6 +27,7 @@
 //! - A tool that ignores the stop signal is cut off, and nobody knows what it changed.
 //! - Tools that still live in the IDE use its own files and commands and not ours. They move here one at a time.
 
+mod browser;
 mod built_in;
 mod calls;
 mod commands;
@@ -38,6 +39,7 @@ mod typed_tool;
 mod workspace;
 mod wrong_names;
 
+pub use browser::*;
 pub(crate) use built_in::quote_parts;
 pub use built_in::{BuiltInTools, KeptOutputs};
 pub use calls::*;

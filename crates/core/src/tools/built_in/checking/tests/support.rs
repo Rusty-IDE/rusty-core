@@ -89,6 +89,7 @@ pub fn bench(files: &[(&str, &str)], endings: Vec<(&'static str, Ending)>) -> Be
         changes: no_changes(&disk),
         files: Arc::new(disk),
         commands: Some(commands.clone()),
+        browser: None,
         search_path: None,
     };
     let (sender, ended) = mpsc::channel(10);

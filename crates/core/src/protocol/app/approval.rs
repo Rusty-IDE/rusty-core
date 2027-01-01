@@ -30,6 +30,11 @@ pub enum Action {
         /// The line.
         line: String,
     },
+    /// Open this page of a program on this computer that the run did not start, and use it as the user could.
+    OpenPage {
+        /// Its full address.
+        address: String,
+    },
     /// Change files in a way that may not be possible to undo. Holds only those files, not everything the call changes.
     ChangeFiles(Vec<FileRisk>),
     /// End a step of a workflow, whose author wants the user to look first. Auto mode can never agree to it.
@@ -102,6 +107,8 @@ pub enum Grant {
         /// The folder.
         folder: WorkspacePath,
     },
+    /// Every page that is served on this port of this computer.
+    LocalPort(u16),
 }
 
 /// The one place where the user's agreement is asked for. [`AskingCommands`](crate::tools::AskingCommands) uses it for
