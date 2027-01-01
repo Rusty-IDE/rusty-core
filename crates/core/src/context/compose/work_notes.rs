@@ -94,7 +94,8 @@ fn note_all(notes: &mut WorkNotes, facts: &[Fact], at: Timestamp) {
                     });
                 }
             }
-            Fact::WorkflowWaits
+            Fact::PictureTaken(_)
+            | Fact::WorkflowWaits
             | Fact::UserAnswered { .. }
             | Fact::SkillOpened { .. }
             | Fact::CaseSaved { .. }

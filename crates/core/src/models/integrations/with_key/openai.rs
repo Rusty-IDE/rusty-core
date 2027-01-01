@@ -28,6 +28,15 @@ const LEFT_OUT: [&str; 11] = [
     "translate",
 ];
 
+/// How names of models start that only read text. All others see pictures too.
+const BLIND: [&str; 5] = [
+    "gpt-oss",
+    "gpt-6.2-cyber",
+    "o1-mini",
+    "o1-preview",
+    "o3-mini",
+];
+
 impl Service for OpenAi {
     fn address(&self) -> &str {
         "https://api.openai.com/v1"
@@ -48,6 +57,7 @@ impl Service for OpenAi {
         );
         info.can.think = !family.efforts.is_empty();
         info.efforts = family.efforts;
+        info.can.see_pictures = !BLIND.iter().any(|start| name.starts_with(start));
         info.route = Some(DataFormat::Responses.name().into());
         Some(info)
     }

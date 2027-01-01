@@ -2,7 +2,8 @@
 
 use std::sync::Arc;
 
-use serde_json::json;
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use serde_json::{json, Value};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -129,6 +130,57 @@ async fn real_window_that_the_user_sees_works_as_well() {
     let steps = json!([{ "do": "click", "on": "link Second" }, { "do": "expect", "on": "heading \"Second page\"" }]);
     let (problem, text) = bench.steps(json!({ "steps": steps })).await;
     assert_eq!(problem, None, "{text}");
+    // Screens with finer pixels must not make it larger.
+    let (told, real) = taken(&bench, json!({ "at": "picture" })).await;
+    assert_eq!((told, real), ((1_280, 800), (1_280, 800)));
+}
+
+/// The size that is told of a picture, and the one in its bytes.
+async fn taken(bench: &Bench, what: Value) -> ((u32, u32), (u32, u32)) {
+    let (outcome, _) = bench.picture(what).await;
+    let picture = outcome.pictures().next();
+    let picture = picture.unwrap_or_else(|| panic!("no picture: {outcome:?}"));
+    let bytes = STANDARD
+        .decode(picture.data.base64())
+        .expect("it is Base64");
+    if let Ok(folder) = std::env::var("RUSTY_PICTURES") {
+        let name = format!("{}x{}.jpg", picture.width, picture.height);
+        std::fs::write(std::path::Path::new(&folder).join(name), &bytes).expect("it can be kept");
+    }
+    ((picture.width, picture.height), size_of_jpeg(&bytes))
+}
+
+/// The size is in the part that begins with one of the markers C0 to C2.
+fn size_of_jpeg(bytes: &[u8]) -> (u32, u32) {
+    let two = |at: usize| u32::from(bytes[at]) * 256 + u32::from(bytes[at + 1]);
+    let mut at = 2;
+    while !(0xC0..=0xC2).contains(&bytes[at + 1]) {
+        at += 2 + two(at + 2) as usize;
+    }
+    (two(at + 7), two(at + 5))
+}
+
+#[tokio::test]
+#[ignore = "needs Chrome"]
+async fn real_picture_shows_the_page_or_one_thing() {
+    let (bench, address, _) = opened().await;
+    let close = |(told, real): ((u32, u32), (u32, u32))| {
+        assert!(told.0.abs_diff(real.0) <= 1 && told.1.abs_diff(real.1) <= 1);
+        told
+    };
+    let page = close(taken(&bench, json!({ "at": "picture" })).await);
+    assert_eq!(page, (900, 800));
+    let one = json!({ "at": "picture", "on": "heading \"Sign in\"" });
+    let one = close(taken(&bench, one).await);
+    assert!(one.1 < 300, "{one:?}");
+    let inner = json!({ "at": "picture", "on": "button Inner" });
+    let inner = close(taken(&bench, inner).await);
+    assert!(inner.0 < 600 && inner.1 < 300, "{inner:?}");
+    bench
+        .open(json!({ "page": address, "width": 1_200, "height": 4_000 }))
+        .await;
+    let (width, height) = close(taken(&bench, json!({ "at": "picture" })).await);
+    assert!(height <= 2_000 && width * height <= 1_610_000);
 }
 
 #[tokio::test]

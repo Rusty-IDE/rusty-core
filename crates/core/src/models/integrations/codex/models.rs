@@ -25,6 +25,8 @@ struct Listed {
     #[serde(default)]
     supported_reasoning_levels: Vec<ReasoningLevel>,
     supports_parallel_tool_calls: Option<bool>,
+    /// What it reads. A model from before this was told reads text and pictures.
+    input_modalities: Option<Vec<String>>,
     visibility: Option<String>,
     #[serde(default)]
     priority: i64,
@@ -67,6 +69,7 @@ pub fn assumed(name: &ModelName) -> ModelInfo {
             use_several_tools: true,
             think: true,
             answer_in_json: true,
+            see_pictures: true,
             run_own_tools: false,
         },
         efforts: vec![Effort::Low, Effort::Medium, Effort::High],
@@ -83,6 +86,9 @@ fn info(listed: Listed) -> ModelInfo {
         info.context_window = Tokens(window);
     }
     info.can.use_several_tools = listed.supports_parallel_tool_calls.unwrap_or(true);
+    if let Some(read) = listed.input_modalities {
+        info.can.see_pictures = read.iter().any(|kind| kind == "image");
+    }
     let levels = listed.supported_reasoning_levels.iter();
     info.efforts = levels
         .filter_map(|level| Effort::named(&level.effort))

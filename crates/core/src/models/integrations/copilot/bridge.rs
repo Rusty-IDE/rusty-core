@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use super::{data_format::path, model_headers};
 use crate::{
     models::{
-        formats::{adjust, error, DataFormat},
+        formats::{adjust, error, said::sends_pictures, DataFormat},
         Adjustments, Bridge, ReplyDecoder, WireFailure, WireRequest,
     },
     protocol::{Detail, IntegrationName, ModelError, ModelInfo, ModelInput},
@@ -69,6 +69,10 @@ impl Bridge for CopilotBridge {
         adjustments: &Adjustments,
     ) -> Result<WireRequest, ModelError> {
         let mut headers = model_headers(input.asked_by);
+        if sends_pictures(input, info, adjustments) {
+            // Without it, Copilot refuses pictures.
+            headers.push(("copilot-vision-request".into(), "true".into()));
+        }
         let body = self
             .format
             .body(input, info, adjustments, &self.integration)?;

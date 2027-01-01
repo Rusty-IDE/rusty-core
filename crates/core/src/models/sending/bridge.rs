@@ -36,7 +36,8 @@ pub trait Bridge: Send + Sync {
 
 /// Changes to the settings of a request that a provider asked for by refusing one.
 ///
-/// They only concern settings. What the model reads is never changed here, except its own hidden thinking.
+/// They only concern settings. What the model reads is never changed here, except its own hidden thinking and pictures. It is
+/// told when a picture is missing.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Adjustments {
     /// The longest reply the provider really accepts.
@@ -47,6 +48,21 @@ pub struct Adjustments {
     pub hidden_thinking: HiddenThinking,
     /// How to ask for an answer in JSON.
     pub json: JsonForm,
+    /// Which pictures are sent.
+    pub pictures: SentPictures,
+}
+
+/// Which pictures go to a model that can see. Some providers take fewer than we send, and lists of models can be wrong.
+/// The chat must still go on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SentPictures {
+    /// All of them.
+    #[default]
+    Send,
+    /// Only the newest, because that was refused.
+    OnlyNewest,
+    /// None, because that was refused as well.
+    LeaveOut,
 }
 
 /// How a request asks for an answer in JSON. Anthropic's setting refuses many ordinary schemas, such as one with a

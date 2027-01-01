@@ -43,6 +43,7 @@ impl Service for DeepSeek {
         let window = told("context_window", WINDOW);
         let longest = told("max_output_tokens", LONGEST_REPLY);
         let mut info = listed(entry, &entry["name"], &window, &longest);
+        info.can.see_pictures = has(&entry["input_modalities"], "image");
         info.efforts = efforts(&entry["effort"]["supported_levels"]);
         if info.efforts.is_empty() && is_known {
             info.efforts = EFFORTS.into();

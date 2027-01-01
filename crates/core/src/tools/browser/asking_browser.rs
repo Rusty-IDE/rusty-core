@@ -4,8 +4,10 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use super::{Act, Browser, BrowserError, LogLine, NewPage, PageTree, Reading, ServedBy};
-use crate::protocol::{Action, Approval, ApprovalRequest, Approver, Grant, Risk, RunScope};
+use super::{Act, Browser, BrowserError, LogLine, NewPage, PageTree, PictureOf, Reading, ServedBy};
+use crate::protocol::{
+    Action, Approval, ApprovalRequest, Approver, Grant, Picture, Risk, RunScope,
+};
 
 /// Wraps the real browser. Tools get only this, so none can open a page without it.
 ///
@@ -63,6 +65,10 @@ impl Browser for AskingBrowser {
 
     async fn read(&self, what: Reading) -> Result<String, BrowserError> {
         self.real.read(what).await
+    }
+
+    async fn picture(&self, of: PictureOf) -> Result<Picture, BrowserError> {
+        self.real.picture(of).await
     }
 
     fn log(&self, after: u64) -> Vec<LogLine> {

@@ -29,7 +29,7 @@ fn codex(provider: &Arc<FakeProvider>) -> Codex {
 fn list() -> serde_json::Value {
     let levels = json!([{ "effort": "low" }, { "effort": "xhigh" }, { "effort": "ultra" }]);
     json!({ "models": [
-        { "slug": "second", "visibility": "list", "priority": 2 },
+        { "slug": "second", "visibility": "list", "priority": 2, "input_modalities": ["text"] },
         { "slug": "hidden", "visibility": "hide", "priority": 0 },
         { "unknown": true },
         { "slug": "first", "display_name": "First", "visibility": "list", "priority": 1,
@@ -62,6 +62,7 @@ async fn the_shown_models_are_listed_with_the_best_first() {
         ("second", Tokens(272_000))
     );
     assert!(!second.can.think && second.can.use_several_tools);
+    assert!(first.can.see_pictures && !second.can.see_pictures);
     let asked = &locked(&provider.asked)[0];
     assert!(asked
         .url

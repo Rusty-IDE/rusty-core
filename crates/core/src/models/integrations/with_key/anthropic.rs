@@ -32,6 +32,7 @@ impl Service for Anthropic {
         let mut thinking = ClaudeThinking::Adaptive;
         if can.is_object() {
             info.can.think = has(&can["thinking"]);
+            info.can.see_pictures = has(&can["image_input"]);
             info.can.answer_in_json = has(&can["structured_outputs"]);
             if !has(&can["thinking"]["types"]["adaptive"]) {
                 thinking = ClaudeThinking::Budget;
@@ -43,8 +44,9 @@ impl Service for Anthropic {
                 .filter(|effort| has(&can["effort"][effort.name()]))
                 .collect();
         } else {
-            // Every model it still offers can think.
+            // Every model it still offers can think and see.
             info.can.think = true;
+            info.can.see_pictures = true;
         }
         // The size of a budget follows from the effort, so these models have efforts for us.
         if info.can.think && info.efforts.is_empty() {

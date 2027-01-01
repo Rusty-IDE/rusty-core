@@ -212,6 +212,22 @@ const FAMILIES: [Family; 21] = [
     family("minimax-m2.5", 196_608, 32_768, &[], Schema::Refused),
 ];
 
+/// How names of models start that see pictures, as OpenRouter lists them on 2027-01-01. If Alibaba refuses a picture for
+/// one of them, the chat goes on without it.
+const SEES: [&str; 11] = [
+    "qwen4-",
+    "qwen3.8-max",
+    "qwen3.8-flash",
+    "qwen3.7-plus",
+    "qwen3.7-flash",
+    "qwen3.6-",
+    "qwen3.5-plus",
+    "deepseek-v4.1-flash",
+    "glm-5.4",
+    "kimi-k3",
+    "kimi-k2.",
+];
+
 impl Family {
     fn of(name: &str) -> Option<&'static Self> {
         let name = name.to_lowercase();
@@ -255,6 +271,7 @@ impl Service for Qwen {
         let mut info = listed(entry, &Value::Null, &window, &longest);
         info.efforts = family.efforts.into();
         info.can.think = !info.efforts.is_empty();
+        info.can.see_pictures = SEES.iter().any(|start| lower.starts_with(start));
         Some(info)
     }
 

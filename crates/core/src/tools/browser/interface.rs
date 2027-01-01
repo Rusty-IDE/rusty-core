@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 
 use super::PageAddress;
-use crate::protocol::{Reason, RunScope};
+use crate::protocol::{Picture, Reason, RunScope};
 
 /// One page in a browser, for one run.
 ///
@@ -27,6 +27,9 @@ pub trait Browser: Send + Sync {
 
     /// Reads something in words.
     async fn read(&self, what: Reading) -> Result<String, BrowserError>;
+
+    /// Takes a picture of what can be seen now. It is small enough for every model that sees.
+    async fn picture(&self, of: PictureOf) -> Result<Picture, BrowserError>;
 
     /// What happened after the line with this number. 0 gives everything that is kept.
     fn log(&self, after: u64) -> Vec<LogLine>;
@@ -171,6 +174,15 @@ pub enum Reading {
     /// All the text that can be seen.
     Text,
     /// The size, place, colours and attributes of an element.
+    Element(ElementId),
+}
+
+/// What is on a picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PictureOf {
+    /// The part of the page that fits into the window.
+    Window,
+    /// An element and a little around it. The page is scrolled to it first. Small ones are enlarged.
     Element(ElementId),
 }
 

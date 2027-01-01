@@ -51,6 +51,7 @@ struct Supports {
     max_thinking_budget: Option<u64>,
     parallel_tool_calls: Option<bool>,
     tool_calls: Option<bool>,
+    vision: Option<bool>,
 }
 
 /// Reads the list. A model we cannot read is left out, so that one new field does not hide all of them.
@@ -106,6 +107,7 @@ pub fn assumed(name: &ModelName) -> ModelInfo {
             // Asking an older model to think is refused.
             think: format != DataFormat::ChatCompletions,
             answer_in_json: true,
+            see_pictures: false,
             run_own_tools: false,
         },
         efforts: vec![Effort::Low, Effort::Medium, Effort::High],
@@ -131,6 +133,7 @@ fn info(listed: Listed) -> ModelInfo {
     }
     info.can.use_tools = supports.tool_calls.unwrap_or(true);
     info.can.use_several_tools = supports.parallel_tool_calls.unwrap_or(true);
+    info.can.see_pictures = supports.vision == Some(true);
     let only_budget = !is_adaptive && supports.max_thinking_budget.is_some();
     let thinking = if only_budget {
         ClaudeThinking::Budget

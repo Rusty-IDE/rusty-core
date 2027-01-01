@@ -1,9 +1,11 @@
 //! What a model reads of the history, before it is written in a provider's format.
 
-use crate::models::{Adjustments, HiddenThinking, JsonForm};
+use std::borrow::Cow;
+
+use crate::models::{Adjustments, HiddenThinking, JsonForm, SentPictures};
 use crate::protocol::{
-    CallId, Detail, Entry, HistoryItem, MessagePart, ModelError, ModelInput, Note, Reply,
-    ReplyFormat, ToolOutcome, UserMessage,
+    CallId, Detail, Entry, HistoryItem, MessagePart, ModelError, ModelInfo, ModelInput, Note,
+    Picture, Reply, ReplyFormat, ToolOutcome, UserMessage,
 };
 
 /// Every provider knows only these three.
@@ -18,9 +20,14 @@ pub enum Said<'a> {
         /// The call.
         call: &'a CallId,
         /// What the model reads.
-        text: &'a str,
+        text: Cow<'a, str>,
+        /// What it sees.
+        pictures: Vec<&'a Picture>,
     },
 }
+
+/// Stands for a picture that is not sent.
+const NOT_SEEN: &str = "[There is a picture here that you cannot see. Do not say how it looks.]";
 
 /// The texts of the instructions. The last one asks for JSON when the setting of the provider cannot be used.
 pub fn instructions(input: &ModelInput, adjustments: &Adjustments) -> Vec<String> {
@@ -74,12 +81,22 @@ impl<'a> Conversation<'a> {
     ///
     /// Known weakness: the next run has its own facts, and those of the last run are gone from the middle. The provider
     /// then reads everything after them again. Keeping the facts in the history would avoid it.
-    pub fn new(input: &'a ModelInput) -> Result<Self, ModelError> {
+    pub fn new(
+        input: &'a ModelInput,
+        info: &ModelInfo,
+        adjustments: &Adjustments,
+    ) -> Result<Self, ModelError> {
         let is_user = |item: &HistoryItem| matches!(item, HistoryItem::Entry(Entry::User(_)));
         let request = input.history.iter().rposition(is_user);
         let request = request.unwrap_or(input.history.len().saturating_sub(1));
         let items: Result<Vec<_>, _> = input.history.iter().map(said).collect();
         let mut items = items?;
+        let most = match (info.can.see_pictures, adjustments.pictures) {
+            (true, SentPictures::Send) => usize::MAX,
+            (true, SentPictures::OnlyNewest) => 1,
+            (false, _) | (true, SentPictures::LeaveOut) => 0,
+        };
+        show_newest(&mut items, most);
         let facts = input.changing.iter();
         let facts = facts.map(|part| Said::User(tagged("current", &part.name.0, &part.text)));
         let after = items.len().min(request + 1);
@@ -93,6 +110,32 @@ impl<'a> Conversation<'a> {
             HiddenThinking::Send => true,
             HiddenThinking::SinceRequest => place > self.request,
             HiddenThinking::LeaveOut => false,
+        }
+    }
+}
+
+/// Whether the request has a picture.
+pub fn sends_pictures(input: &ModelInput, info: &ModelInfo, adjustments: &Adjustments) -> bool {
+    let has_one = |item: &HistoryItem| {
+        matches!(item, HistoryItem::Entry(Entry::ToolResult { outcome, .. })
+            if outcome.pictures().next().is_some())
+    };
+    info.can.see_pictures
+        && adjustments.pictures != SentPictures::LeaveOut
+        && input.history.iter().any(has_one)
+}
+
+/// Leaves out all pictures but the newest ones, and says so.
+fn show_newest(items: &mut [Said<'_>], most: usize) {
+    let mut shown = 0;
+    for said in items.iter_mut().rev() {
+        let Said::ToolResult { text, pictures, .. } = said else {
+            continue;
+        };
+        shown += pictures.len();
+        if !pictures.is_empty() && shown > most {
+            pictures.clear();
+            *text = format!("{text}\n{NOT_SEEN}").into();
         }
     }
 }
@@ -111,7 +154,8 @@ pub fn said(item: &HistoryItem) -> Result<Said<'_>, ModelError> {
         Entry::Reply(reply) => Ok(Said::Reply(reply)),
         Entry::ToolResult { call, outcome } => Ok(Said::ToolResult {
             call,
-            text: result(outcome),
+            text: result(outcome).into(),
+            pictures: outcome.pictures().collect(),
         }),
         Entry::JobFinished(job) => Ok(Said::User(tagged(
             "background_job",
@@ -131,6 +175,12 @@ pub fn said(item: &HistoryItem) -> Result<Said<'_>, ModelError> {
             text: "the history holds an entry that no model can read".into(),
         })),
     }
+}
+
+/// A picture as an address that holds all of it, as both formats of OpenAI want it.
+pub fn as_address(picture: &Picture) -> String {
+    let kind = picture.format.media_type();
+    format!("data:{kind};base64,{}", picture.data.base64())
 }
 
 /// Text of the core in a tag, with the name of what it is about.

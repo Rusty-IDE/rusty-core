@@ -14,7 +14,7 @@ mod kept;
 pub mod messages;
 mod pieces;
 pub mod responses;
-mod said;
+pub mod said;
 #[cfg(test)]
 pub mod tests;
 

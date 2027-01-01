@@ -4,6 +4,7 @@ mod command;
 mod fact;
 mod job;
 mod mcp;
+mod picture;
 mod sub_agents;
 mod tool;
 mod tool_runner;
@@ -17,6 +18,7 @@ pub use job::{
     LONGEST_JOB_WAIT,
 };
 pub use mcp::{McpConnection, McpServer, OfferedTool};
+pub use picture::{Picture, PictureData, PictureFormat};
 pub use sub_agents::{AgentAnswer, AgentNotStarted, SubAgents, START_AGENT};
 pub use tool::{Access, Timeout, Tool, ToolCall, ToolOutcome, ToolProblem, ToolSpec};
 pub use tool_runner::{CallDecision, CallOrder, Refusal, ToolRunner};

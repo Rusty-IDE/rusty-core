@@ -7,7 +7,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::{
-    models::{Adjustments, HiddenThinking, JsonForm, ThinkingForm, WireFailure},
+    models::{Adjustments, HiddenThinking, JsonForm, SentPictures, ThinkingForm, WireFailure},
     protocol::{Detail, ModelError, Timestamp, Tokens},
 };
 
@@ -56,11 +56,19 @@ pub fn adjust(failure: &WireFailure, adjustments: &Adjustments) -> Option<Adjust
     .any(has)
     {
         better.json = JsonForm::InWords;
+    } else if PICTURES.into_iter().any(has) {
+        better.pictures = match adjustments.pictures {
+            SentPictures::Send => SentPictures::OnlyNewest,
+            SentPictures::OnlyNewest | SentPictures::LeaveOut => SentPictures::LeaveOut,
+        };
     } else if adjustments.max_output.is_none() {
         better.max_output = tokens_in(&LONGEST_REPLY, body);
     }
     (better != *adjustments).then_some(better)
 }
+
+/// Words in a refusal of pictures. Each provider has a sentence of its own.
+const PICTURES: [&str; 4] = ["image", "Image", "vision is not", "support vision"];
 
 /// The parts of an error that say what it is.
 struct Problem<'a> {

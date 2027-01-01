@@ -17,7 +17,7 @@ const THREE: [Effort; 3] = [Effort::Low, Effort::Medium, Effort::High];
 #[tokio::test]
 async fn openrouter_tells_what_each_model_can_do() {
     let models = listed(OPENROUTER, json!({ "data": [
-        { "id": "a/one", "name": "One", "context_length": 1000, "architecture": { "output_modalities": ["text"] },
+        { "id": "a/one", "name": "One", "context_length": 1000, "architecture": { "input_modalities": ["text", "image"], "output_modalities": ["text"] },
           "top_provider": { "max_completion_tokens": 1000 },
           "supported_parameters": ["tools", "reasoning"],
           "reasoning": { "supported_efforts": ["max", "high", "none"] } },
@@ -38,6 +38,7 @@ async fn openrouter_tells_what_each_model_can_do() {
     assert!(one.can.use_tools && one.can.think && !one.can.answer_in_json);
     assert_eq!(one.efforts, [Effort::Max, Effort::High]);
     assert!(!two.can.use_tools && two.can.answer_in_json);
+    assert!(one.can.see_pictures && !two.can.see_pictures);
     assert_eq!(
         (two.label.as_str(), two.efforts.as_slice()),
         ("a/two", &THREE[..])
@@ -130,7 +131,7 @@ async fn anthropic_tells_how_a_model_thinks() {
     let no = json!({ "supported": false });
     let models = listed(ANTHROPIC, json!({ "data": [
         { "id": "new", "display_name": "New", "max_input_tokens": 900_000, "max_tokens": 9_000, "capabilities": {
-            "effort": { "supported": true, "low": yes, "xhigh": yes, "max": no }, "structured_outputs": yes,
+            "effort": { "supported": true, "low": yes, "xhigh": yes, "max": no }, "structured_outputs": yes, "image_input": yes,
             "thinking": { "supported": true, "types": { "adaptive": yes, "enabled": yes } } } },
         { "id": "old", "capabilities": { "effort": no, "structured_outputs": no,
             "thinking": { "supported": true, "types": { "adaptive": no, "enabled": yes } } } },
@@ -152,12 +153,13 @@ async fn anthropic_tells_how_a_model_thinks() {
     );
     assert_eq!(old.efforts, THREE);
     assert!(new.can.answer_in_json && !old.can.answer_in_json);
+    assert!(new.can.see_pictures && !old.can.see_pictures);
 }
 
 #[tokio::test]
 async fn mistral_and_own_servers_tell_a_little() {
     let models = listed(MISTRAL, json!({ "data": [
-        { "id": "large", "max_context_length": 7000, "capabilities": { "completion_chat": true, "reasoning": true } },
+        { "id": "large", "max_context_length": 7000, "capabilities": { "completion_chat": true, "reasoning": true, "vision": true } },
         { "id": "code", "capabilities": { "completion_chat": true, "function_calling": false } },
         { "id": "embed", "capabilities": { "completion_chat": false } },
     ]})).await;
@@ -179,6 +181,7 @@ async fn mistral_and_own_servers_tell_a_little() {
         ]
     );
     assert_eq!(models[0].context_window, Tokens(7000));
+    assert!(models[0].can.see_pictures && !models[1].can.see_pictures);
 
     // Without anything around the entries.
     let models = listed(
@@ -254,6 +257,25 @@ async fn qwen_tells_only_names_so_we_know_the_rest() {
         assert_eq!(model.max_output, Tokens(longest), "{name}");
         assert_eq!(model.efforts.len(), efforts, "{name}");
         assert_eq!(model.can.think, efforts > 0, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn models_with_only_a_name_are_known_to_see_or_not() {
+    let names = [
+        "qwen4-max",
+        "kimi-k2.5",
+        "glm-5.4",
+        "glm-5",
+        "deepseek-v4-pro",
+    ];
+    let seeing = at_qwen(&names).await.into_iter();
+    let seeing: Vec<_> = seeing.map(|model| model.can.see_pictures).collect();
+    assert_eq!(seeing, [true, true, true, false, false]);
+    let openai = KeyProvider::openai(Arc::new(FakeProvider::default()), key());
+    for (name, sees) in [("gpt-5.6-sol", true), ("o3", true), ("o3-mini", false)] {
+        let info = openai.unlisted(&ModelName(name.into()));
+        assert_eq!(info.can.see_pictures, sees, "{name}");
     }
 }
 

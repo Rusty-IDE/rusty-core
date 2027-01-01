@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use super::service::{efforts, listed, Service};
+use super::service::{efforts, has, listed, Service};
 use crate::{
     models::formats::{messages::ClaudeThinking, DataFormat},
     protocol::{ModelInfo, ModelInput},
@@ -39,6 +39,7 @@ impl Service for OpenCode {
             }
             None => format_by_name(&info.name.0),
         };
+        info.can.see_pictures = has(&entry["modalities"]["input"], "image");
         info.can.use_tools = can["tools"]["supported"] != false;
         info.efforts = efforts(&can["reasoning"]["effort"]);
         let only_budget = info.efforts.is_empty() && can["reasoning"]["budget"].is_object();

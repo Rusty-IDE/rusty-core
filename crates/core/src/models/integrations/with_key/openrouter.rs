@@ -27,6 +27,7 @@ impl Service for OpenRouter {
         }
         let longest = &entry["top_provider"]["max_completion_tokens"];
         let mut info = listed(entry, &entry["name"], &entry["context_length"], longest);
+        info.can.see_pictures = has(&entry["architecture"]["input_modalities"], "image");
         let known = &entry["supported_parameters"];
         if known.is_array() {
             info.can.use_tools = has(known, "tools");

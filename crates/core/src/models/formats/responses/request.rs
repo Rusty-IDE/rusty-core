@@ -7,12 +7,12 @@ use crate::{
     models::{
         formats::{
             kept::Owner,
-            said::{Conversation, Said},
+            said::{as_address, Conversation, Said},
         },
         Adjustments,
     },
     protocol::{
-        IntegrationName, ModelError, ModelInfo, ModelInput, Reply, ReplyFormat, ReplyPart,
+        IntegrationName, ModelError, ModelInfo, ModelInput, Picture, Reply, ReplyFormat, ReplyPart,
         ToolArguments, ToolSpec,
     },
 };
@@ -34,7 +34,7 @@ pub fn body(
         .iter()
         .map(|part| part.text.as_str())
         .collect();
-    let items = conversation(input, adjustments, &Owner::new(integration, info))?;
+    let items = conversation(input, info, adjustments, &Owner::new(integration, info))?;
     let mut body = json!({
         "model": info.name.0,
         "instructions": instructions.join("\n\n"),
@@ -68,10 +68,11 @@ pub fn body(
 
 fn conversation(
     input: &ModelInput,
+    info: &ModelInfo,
     adjustments: &Adjustments,
     owner: &Owner,
 ) -> Result<Vec<Value>, ModelError> {
-    let conversation = Conversation::new(input)?;
+    let conversation = Conversation::new(input, info, adjustments)?;
     let mut items = Vec::new();
     for (place, said) in conversation.items.iter().enumerate() {
         match said {
@@ -81,12 +82,28 @@ fn conversation(
                 let kept: Option<Vec<_>> = kept.then(|| owner.kept(reply)).flatten();
                 add_reply(&mut items, reply, &kept.unwrap_or_default());
             }
-            Said::ToolResult { call, text } => items.push(json!({
-                "type": "function_call_output", "call_id": call.0, "output": text,
+            Said::ToolResult {
+                call,
+                text,
+                pictures,
+            } => items.push(json!({
+                "type": "function_call_output", "call_id": call.0, "output": output(text, pictures),
             })),
         }
     }
     Ok(items)
+}
+
+/// What a tool gave. Only a text, unless it took pictures.
+fn output(text: &str, pictures: &[&Picture]) -> Value {
+    if pictures.is_empty() {
+        return text.into();
+    }
+    let text = json!({ "type": "input_text", "text": text });
+    let pictures = pictures
+        .iter()
+        .map(|picture| json!({ "type": "input_image", "image_url": as_address(picture) }));
+    std::iter::once(text).chain(pictures).collect()
 }
 
 fn user(text: &str) -> Value {

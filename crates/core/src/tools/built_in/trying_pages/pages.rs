@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::{numbers::Numbers, outline::outline, target::Target};
 use crate::{
-    protocol::{RunScope, ToolOutcome, ToolProblem},
+    protocol::{Fact, LiveEvent, Picture, RunScope, ToolOutcome, ToolProblem},
     tools::{
         built_in::running::KeptOutputs, Browser, BrowserError, LogKind, LogLine, PageNode, PageTree,
     },
@@ -176,9 +176,38 @@ pub(super) fn failed(problem: ToolProblem, text: String) -> ToolOutcome {
     }
 }
 
+/// What a tool found out.
+pub(super) struct Found {
+    text: String,
+    facts: Vec<Fact>,
+}
+
+impl From<String> for Found {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            facts: Vec::new(),
+        }
+    }
+}
+
+impl Found {
+    /// A picture, which the user sees at once.
+    pub fn picture(text: String, picture: Picture, scope: &RunScope) -> Self {
+        if let Some(call) = scope.call.clone() {
+            let picture = picture.clone();
+            scope.live.send(LiveEvent::PictureTaken { call, picture });
+        }
+        Self {
+            text,
+            facts: vec![Fact::PictureTaken(picture)],
+        }
+    }
+}
+
 /// The outcome of work that ends when the run is cancelled.
 pub(super) async fn finish(
-    work: impl std::future::Future<Output = Result<String, ToolOutcome>>,
+    work: impl std::future::Future<Output = Result<impl Into<Found>, ToolOutcome>>,
     scope: &RunScope,
 ) -> ToolOutcome {
     let done = tokio::select! {
@@ -186,10 +215,10 @@ pub(super) async fn finish(
         done = work => done,
     };
     match done {
-        Ok(text) => ToolOutcome::Done {
-            text,
-            facts: Vec::new(),
-        },
+        Ok(found) => {
+            let Found { text, facts } = found.into();
+            ToolOutcome::Done { text, facts }
+        }
         Err(outcome) => outcome,
     }
 }

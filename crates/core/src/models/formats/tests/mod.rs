@@ -3,6 +3,7 @@
 mod chat_completions;
 mod errors;
 mod messages;
+mod pictures;
 mod reply;
 mod request;
 mod said;
@@ -12,11 +13,12 @@ use uuid::Uuid;
 
 use crate::models::{Ending, ReplyDecoder, WireFrame};
 use crate::protocol::{
-    Abilities, AskedBy, CallId, ConversationId, Effort, Entry, HistoryItem, IntegrationName,
+    Abilities, AskedBy, CallId, ConversationId, Effort, Entry, Fact, HistoryItem, IntegrationName,
     MessagePart, ModelError, ModelInfo, ModelInput, ModelName, PartName, ProviderData, Reply,
     ReplyEvent, ReplyFormat, ReplyPart, ReplySettings, Section, StopReason, Timeout, Tokens,
     ToolArguments, ToolCallRequest, ToolName, ToolOutcome, ToolSpec, Usage, UserMessage,
 };
+use crate::test_support::fake_browser::picture;
 
 /// A model for tests of this module and of sending.
 pub fn info() -> ModelInfo {
@@ -112,6 +114,17 @@ fn result(call: &str, text: &str) -> HistoryItem {
         outcome: ToolOutcome::Done {
             text: text.into(),
             facts: vec![],
+        },
+    })
+}
+
+/// The result of a call that took a picture.
+pub fn photo(call: &str, text: &str) -> HistoryItem {
+    HistoryItem::Entry(Entry::ToolResult {
+        call: CallId(call.into()),
+        outcome: ToolOutcome::Done {
+            text: text.into(),
+            facts: vec![Fact::PictureTaken(picture(100, 100))],
         },
     })
 }

@@ -7,7 +7,8 @@ use super::info;
 use crate::{
     models::{
         formats::{adjust, error, responses::ResponsesDecoder},
-        Adjustments, HiddenThinking, JsonForm, ReplyDecoder, ThinkingForm, WireFailure, WireFrame,
+        Adjustments, HiddenThinking, JsonForm, ReplyDecoder, SentPictures, ThinkingForm,
+        WireFailure, WireFrame,
     },
     protocol::{Detail, IntegrationName, ModelError, Tokens},
     test_support::fake_provider::status,
@@ -142,6 +143,21 @@ fn each_refused_setting_is_changed_once() {
         assert_eq!(first.as_ref(), Some(better), "{body}");
         let again = (better == &since).then(|| without.clone());
         assert_eq!(adjust(&refused, better), again, "{body}");
+    }
+}
+
+#[test]
+fn refused_pictures_are_left_out_step_by_step() {
+    for body in [
+        "No endpoints found that support image input",
+        "Too many images in request",
+    ] {
+        let refused = status(400, body);
+        let newest = adjust(&refused, &Adjustments::default()).expect("a better request");
+        assert_eq!(newest.pictures, SentPictures::OnlyNewest, "{body}");
+        let none = adjust(&refused, &newest).expect("a better request");
+        assert_eq!(none.pictures, SentPictures::LeaveOut, "{body}");
+        assert_eq!(adjust(&refused, &none), None, "{body}");
     }
 }
 

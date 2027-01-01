@@ -6,8 +6,8 @@ use serde_json::json;
 
 use super::support::Bench;
 use crate::{
-    protocol::ToolProblem,
-    test_support::fake_browser::FakeBrowser,
+    protocol::{ToolOutcome, ToolProblem},
+    test_support::fake_browser::{picture, FakeBrowser},
     tools::{Act, ElementId, ElementState, LogKind, PageNode, PageTree, ServedBy},
 };
 
@@ -222,4 +222,22 @@ async fn a_long_page_is_cut_and_kept() {
         text.contains("[e249] button \"248\"\n[250 of 401 lines; read_output "),
         "{text}"
     );
+}
+
+#[tokio::test]
+async fn a_picture_is_part_of_the_result_and_shown_at_once() {
+    let bench = Bench::new(Arc::new(FakeBrowser::with(vec![sign_in()])));
+    let (outcome, shown) = bench.picture(json!({ "at": "picture" })).await;
+    let window = picture(1_280, 800);
+    assert_eq!(outcome.pictures().collect::<Vec<_>>(), [&window]);
+    assert_eq!(shown, Some(window));
+    let one = json!({ "at": "picture", "on": "button \"Continue\"" });
+    let (outcome, _) = bench.picture(one).await;
+    let ToolOutcome::Done { text, .. } = &outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(text, "A picture of button \"Continue\", 200 x 100 pixels.");
+    let missing = json!({ "at": "picture", "on": "button \"Gone\"" });
+    let (outcome, shown) = bench.picture(missing).await;
+    assert!(matches!(outcome, ToolOutcome::Failed { .. }) && shown.is_none());
 }

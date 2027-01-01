@@ -28,6 +28,7 @@ impl Service for Mistral {
         let window = &entry["max_context_length"];
         let mut info = listed(entry, &entry["name"], window, &Value::Null);
         info.can.use_tools = can["function_calling"] != false;
+        info.can.see_pictures = can["vision"] == true;
         if can["reasoning"] == true {
             info.can.think = true;
             info.efforts = vec![Effort::High];

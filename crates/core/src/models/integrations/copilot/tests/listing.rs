@@ -31,7 +31,7 @@ fn list() -> Value {
             &endpoints(&["/chat/completions", "/responses", "/v1/messages"])),
         listed("claude-old", &json!({ "max_thinking_budget": 32_000, "parallel_tool_calls": false }),
             &endpoints(&["/v1/messages"])),
-        listed("gpt-9", &json!({ "reasoning_effort": ["high"] }), &endpoints(&["/chat/completions", "/responses"])),
+        listed("gpt-9", &json!({ "reasoning_effort": ["high"], "vision": true }), &endpoints(&["/chat/completions", "/responses"])),
         listed("gemini", &json!({ "tool_calls": false }), &json!({ "is_chat_fallback": true, "policy": { "state": "enabled" } })),
     ]})
 }
@@ -61,6 +61,7 @@ async fn the_shown_models_are_listed_with_their_format() {
     assert_eq!(new.efforts, [Effort::Low, Effort::Max]);
     assert_eq!(old.efforts, [Effort::Low, Effort::Medium, Effort::High]);
     assert!(old.can.think && !old.can.use_several_tools && gpt.can.think);
+    assert!(gpt.can.see_pictures && !new.can.see_pictures);
     assert!(!gemini.can.think && gemini.efforts.is_empty() && !gemini.can.use_tools);
     let asked = &locked(&provider.asked)[0];
     assert_eq!(asked.url, "https://api.githubcopilot.com/models");

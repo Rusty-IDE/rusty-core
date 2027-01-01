@@ -4,8 +4,11 @@ use std::time::Duration;
 
 use super::support::{bench, calls, changed, done, done_with, ends_with, says, Seen};
 use crate::{
-    protocol::{ContextError, Effort, Reason, RunEvent, RunOutcome, StopReason, StoreError, Usage},
+    protocol::{
+        ContextError, Effort, Fact, Reason, RunEvent, RunOutcome, StopReason, StoreError, Usage,
+    },
     run::RunEnd,
+    test_support::fake_browser::picture,
 };
 
 const DONE: RunOutcome = RunOutcome::Completed {
@@ -225,4 +228,24 @@ async fn the_model_gets_the_effort_of_the_request() {
     bench.chosen_model.effort = Some(Effort::High);
     let seen = bench.run(vec![says("Done.")]).await;
     assert_eq!(seen.asked[0].1.effort, Some(Effort::High));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_picture_is_in_the_conversation_but_not_in_the_events() {
+    let mut bench = bench();
+    bench.work = Box::new(|_, _| {
+        let picture = Fact::PictureTaken(picture(10, 10));
+        done_with("taken", vec![changed("a.rs"), picture])
+    });
+    let turns = vec![ends_with("", &["look"], StopReason::ToolCalls), says("Ok.")];
+    let seen = bench.run(turns).await;
+    let facts = seen.events.iter().find_map(|event| {
+        if let RunEvent::ToolFinished { facts, .. } = event {
+            Some(facts.clone())
+        } else {
+            None
+        }
+    });
+    assert_eq!(facts, Some(vec![changed("a.rs")]));
+    assert_eq!(seen.end.facts.len(), 2);
 }

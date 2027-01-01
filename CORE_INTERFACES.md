@@ -394,6 +394,12 @@ Code: [`protocol/tools/tool.rs`](crates/core/src/protocol/tools/tool.rs), [`prot
   an app in the user's Chrome, with an empty profile. The model reads an outline and no picture. They go through
   [`Browser`](crates/core/src/tools/browser/mod.rs), which opens only pages on this computer. `AskingBrowser` asks with
   `Action::OpenPage`, except for an app that `run_app` started in this run. They are offered only when a browser is installed.
+  `look_at_page` also takes a picture, for the model and the user.
+- **A picture is a fact of a result**, `Fact::PictureTaken`. The conversation holds it, and the events of the run leave it out. The
+  user sees it at once through `LiveEvent::PictureTaken`. The model sees the newest two to four, see
+  [`old_pictures.rs`](crates/core/src/context/conversation/old_pictures.rs), and only when `Abilities::see_pictures` says that it
+  can. Otherwise it is told that there is a picture it cannot see. When a provider refuses pictures, `SentPictures` first keeps
+  only the newest, then none, and the chat goes on. `Shielded` cannot search a picture for secrets.
 - **A check answers PASSED, FAILED or DID NOT RUN.** The last says nothing about the code: a missing program, a time
   limit, a refusal, or a test filter that fits nothing. Only the first two become a `CheckRan` fact, which names the
   project so that a finish check knows whether every changed one was checked.

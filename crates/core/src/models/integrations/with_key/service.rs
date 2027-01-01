@@ -84,6 +84,8 @@ pub fn careful(name: &str) -> ModelInfo {
             // Asking a model to think that cannot is refused.
             think: false,
             answer_in_json: true,
+            // Found out from the list. A picture that is refused is taken back, see `SentPictures`.
+            see_pictures: false,
             run_own_tools: false,
         },
         efforts: vec![],

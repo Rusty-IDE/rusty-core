@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::protocol::{DoneStep, SkillName, TaskItem, ToolName, WorkspacePath};
+use crate::protocol::{DoneStep, Picture, SkillName, TaskItem, ToolName, WorkspacePath};
 
 /// Identifies the content of a file at one moment. Equal versions mean equal content.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -95,6 +95,9 @@ pub enum Fact {
     },
     /// The current step of the open workflow ended, and the next one opened.
     WorkflowStepEnded(DoneStep),
+    /// A picture was taken, such as of a page. The model is shown it with the result. The events of a run leave it out, because
+    /// the conversation has it.
+    PictureTaken(Picture),
     /// The model has a question about the open workflow, and has to end its turn to ask it.
     WorkflowWaits,
 }

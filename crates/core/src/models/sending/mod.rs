@@ -17,7 +17,7 @@ mod tests;
 mod transport;
 
 pub use bridge::{
-    Adjustments, Bridge, Ending, HiddenThinking, JsonForm, ReplyDecoder, ThinkingForm,
+    Adjustments, Bridge, Ending, HiddenThinking, JsonForm, ReplyDecoder, SentPictures, ThinkingForm,
 };
 pub use counted::Counted;
 pub use http::Http;

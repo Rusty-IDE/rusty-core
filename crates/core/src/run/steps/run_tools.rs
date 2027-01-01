@@ -5,8 +5,8 @@ use futures::future::join_all;
 use super::ask_model::not_run;
 use crate::{
     protocol::{
-        CallDecision, CallOrder, Clock, Entry, LiveEvent, Reason, RunEvent, RunOutcome, RunScope,
-        ToolCallRequest, ToolOutcome, ToolProblem, ToolRunner, WorkTime,
+        CallDecision, CallOrder, Clock, Entry, Fact, LiveEvent, Reason, RunEvent, RunOutcome,
+        RunScope, ToolCallRequest, ToolOutcome, ToolProblem, ToolRunner, WorkTime,
     },
     run::{
         next::{Next, NotSaved},
@@ -153,9 +153,12 @@ async fn save_result(
     state.used.tool_calls += 1;
     state.progress.add_facts(&outcome);
     state.watcher.saw(request, &outcome);
+    // A picture is large, and the entry has it.
+    let facts = outcome.facts().iter();
+    let facts = facts.filter(|fact| !matches!(fact, Fact::PictureTaken(_)));
     let finished = RunEvent::ToolFinished {
         call: request.call.clone(),
-        facts: outcome.facts().to_vec(),
+        facts: facts.cloned().collect(),
         worked: Some(worked),
     };
     let entry = Entry::ToolResult {

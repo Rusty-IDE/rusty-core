@@ -11,8 +11,8 @@ use super::{
     window::Window,
 };
 use crate::{
-    protocol::RunScope,
-    tools::{Act, Browser, BrowserError, LogLine, NewPage, PageTree, Reading},
+    protocol::{Picture, RunScope},
+    tools::{Act, Browser, BrowserError, LogLine, NewPage, PageTree, PictureOf, Reading},
 };
 
 /// The browser of one run. It is started with the first page, in a window that the user sees. When they close it, the next
@@ -92,6 +92,10 @@ impl Browser for Chrome {
 
     async fn read(&self, what: Reading) -> Result<String, BrowserError> {
         self.window().await?.read(what).await
+    }
+
+    async fn picture(&self, of: PictureOf) -> Result<Picture, BrowserError> {
+        self.window().await?.picture(of).await
     }
 
     fn log(&self, after: u64) -> Vec<LogLine> {

@@ -7,13 +7,13 @@ use crate::{
     models::{
         formats::{
             kept::Owner,
-            said::{instructions, schema_setting, Conversation, Said},
+            said::{as_address, instructions, schema_setting, Conversation, Said},
         },
         Adjustments,
     },
     protocol::{
-        IntegrationName, ModelError, ModelInfo, ModelInput, Reply, ToolArguments, ToolCallRequest,
-        ToolSpec,
+        IntegrationName, ModelError, ModelInfo, ModelInput, Picture, Reply, ToolArguments,
+        ToolCallRequest, ToolSpec,
     },
 };
 
@@ -30,7 +30,7 @@ pub fn body(
         .map_or(longest, |most| most.min(longest));
     let mut body = json!({
         "model": info.name.0,
-        "messages": messages(input, adjustments, &Owner::new(integration, info))?,
+        "messages": messages(input, info, adjustments, &Owner::new(integration, info))?,
         "max_tokens": longest.0,
         "stream": true,
         "stream_options": { "include_usage": true },
@@ -49,18 +49,30 @@ pub fn body(
     Ok(body)
 }
 
+/// The conversation. A result can only be text here, so its pictures follow as a message of their own, after all results of
+/// the same reply.
 fn messages(
     input: &ModelInput,
+    info: &ModelInfo,
     adjustments: &Adjustments,
     owner: &Owner,
 ) -> Result<Vec<Value>, ModelError> {
     let instructions = instructions(input, adjustments);
     let mut messages = vec![json!({ "role": "system", "content": instructions.join("\n\n") })];
-    let conversation = Conversation::new(input)?;
+    let conversation = Conversation::new(input, info, adjustments)?;
+    let mut seen: Vec<&Picture> = Vec::new();
     for (place, said) in conversation.items.iter().enumerate() {
+        if !matches!(said, Said::ToolResult { .. }) {
+            messages.extend(shown(&mut seen));
+        }
         messages.push(match said {
             Said::User(text) => json!({ "role": "user", "content": text }),
-            Said::ToolResult { call, text } => {
+            Said::ToolResult {
+                call,
+                text,
+                pictures,
+            } => {
+                seen.extend(pictures);
                 json!({ "role": "tool", "tool_call_id": call.0, "content": text })
             }
             Said::Reply(reply) => {
@@ -69,7 +81,22 @@ fn messages(
             }
         });
     }
+    messages.extend(shown(&mut seen));
     Ok(messages)
+}
+
+/// A message with these pictures, which are then shown. `None` when there are none.
+fn shown(pictures: &mut Vec<&Picture>) -> Option<Value> {
+    if pictures.is_empty() {
+        return None;
+    }
+    let about = "The pictures that the tools above took, in the same order:";
+    let text = json!({ "type": "text", "text": about });
+    let pictures = pictures
+        .drain(..)
+        .map(|picture| json!({ "type": "image_url", "image_url": { "url": as_address(picture) } }));
+    let content: Vec<_> = std::iter::once(text).chain(pictures).collect();
+    Some(json!({ "role": "user", "content": content }))
 }
 
 fn message(reply: &Reply, thought: Option<HiddenThought>) -> Value {

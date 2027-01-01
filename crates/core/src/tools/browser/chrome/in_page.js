@@ -35,7 +35,7 @@ function (what, text) {
       x += edge.left + frame.clientLeft;
       y += edge.top + frame.clientTop;
     }
-    return { x, y };
+    return { x, y, width: around.width, height: around.height };
   };
   const changed = () => {
     element.dispatchEvent(new Event("input", { bubbles: true }));

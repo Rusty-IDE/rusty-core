@@ -1,6 +1,7 @@
 //! Tests of the context.
 
 mod inputs;
+mod pictures;
 mod pins;
 mod random_chats;
 mod repeats;

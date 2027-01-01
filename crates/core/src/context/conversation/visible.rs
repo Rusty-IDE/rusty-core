@@ -6,7 +6,8 @@
 //! 2. A summary stands for older entries. The first request stays before it, and the latest one after it.
 //! 3. Old copies of files and very long output are shortened, as the compaction says.
 //! 4. What a tool said twice is shown once, see `repeats.rs`.
-//! 5. A tool call without a result, such as after a crash, gets one that says so.
+//! 5. Old pictures are left out, see `old_pictures.rs`.
+//! 6. A tool call without a result, such as after a crash, gets one that says so.
 //!
 //! **Pinned entries are always there, word for word**, whatever the other rules say.
 
@@ -15,6 +16,7 @@ use std::collections::BTreeMap;
 use super::{
     is_undone,
     old_copies::old_copies,
+    old_pictures::without_old_pictures,
     repeats::without_repeats,
     shown::{alone, shown, with_cut_texts},
 };
@@ -70,7 +72,8 @@ impl<'a> View<'a> {
         }
         first.extend(self.summary());
         first.extend(rest);
-        with_every_result(without_repeats(first, |seen| self.stays(seen)))
+        let history = without_repeats(first, |seen| self.stays(seen));
+        with_every_result(without_old_pictures(history, self))
     }
 
     pub fn is_pinned(&self, saved: &SavedEntry) -> bool {

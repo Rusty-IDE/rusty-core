@@ -12,14 +12,16 @@ use async_trait::async_trait;
 
 use super::secrets::{hide, hide_in};
 use crate::protocol::{
-    Detail, Entry, HistoryItem, LiveEvent, Model, ModelError, ModelInfo, ModelInput, Reason, Reply,
-    RunScope, SecretPolicy, Section,
+    Detail, Entry, Fact, HistoryItem, LiveEvent, Model, ModelError, ModelInfo, ModelInput, Reason,
+    Reply, RunScope, SecretPolicy, Section,
 };
 
 /// Wraps a model and applies the secret policy to every input.
 ///
 /// Always the outermost wrapper, so a retry cannot send something that was not scanned. Summaries use the
 /// same wrapped model.
+///
+/// Known weakness: nobody can search a picture for secrets, so what is on a page is seen by the model.
 ///
 /// The user is told once for each run, also when the secret was hidden, because the model then misses something.
 pub struct Shielded {
@@ -127,6 +129,12 @@ fn hide_in_entry(entry: &mut Entry) -> Result<usize, ModelError> {
     } else {
         None
     };
+    // A picture is no text, and something in it may look like a secret by chance.
+    let pictures = if let Entry::ToolResult { outcome, .. } = entry {
+        outcome.take_pictures()
+    } else {
+        Vec::new()
+    };
     let unreadable = |error: serde_json::Error| {
         ModelError::BadRequest(Detail {
             text: format!("an entry cannot be searched for secrets: {error}"),
@@ -139,6 +147,10 @@ fn hide_in_entry(entry: &mut Entry) -> Result<usize, ModelError> {
     }
     if let Entry::Reply(reply) = entry {
         reply.keep = kept;
+    }
+    if let Entry::ToolResult { outcome, .. } = entry {
+        let pictures = pictures.into_iter().map(Fact::PictureTaken);
+        outcome.facts_mut().extend(pictures);
     }
     Ok(found)
 }

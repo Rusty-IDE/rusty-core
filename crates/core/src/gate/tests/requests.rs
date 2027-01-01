@@ -43,6 +43,7 @@ pub fn known_model(name: &str) -> AvailableModel {
     let can = Abilities {
         use_tools: true,
         use_several_tools: true,
+        see_pictures: true,
         think: true,
         answer_in_json: true,
         run_own_tools: false,

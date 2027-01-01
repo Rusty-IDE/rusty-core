@@ -168,7 +168,7 @@ impl Window {
     }
 
     /// The text that one of our own expressions gives.
-    async fn evaluate(&self, expression: &'static str) -> Result<String, BrowserError> {
+    pub(super) async fn evaluate(&self, expression: &'static str) -> Result<String, BrowserError> {
         let with = json!({ "expression": expression, "returnByValue": true });
         let answer = self.ask("Runtime.evaluate", with).await?;
         Ok(word(&answer["result"]["value"]))

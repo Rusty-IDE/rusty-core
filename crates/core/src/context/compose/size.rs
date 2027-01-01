@@ -76,7 +76,10 @@ fn size_of_entry(entry: &Entry) -> Tokens {
             let kept = reply.keep.as_ref().map(|keep| keep.data.to_string());
             Tokens(parts + size_of_text(&kept.unwrap_or_default()).0)
         }
-        Entry::ToolResult { outcome, .. } => size_of_text(text_of(outcome)),
+        Entry::ToolResult { outcome, .. } => {
+            let pictures: u64 = outcome.pictures().map(|picture| picture.size().0).sum();
+            Tokens(size_of_text(text_of(outcome)).0 + pictures)
+        }
         Entry::JobFinished(job) => size_of_text(text_of(&job.outcome)),
         Entry::Advice(note) => size_of_text(&note.text),
         // Shown as advice, so they are never here.

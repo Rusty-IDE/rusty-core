@@ -9,8 +9,8 @@ use tokio::{net::TcpListener, sync::mpsc};
 
 use super::super::{LookAtPage, OpenPage, Pages, UsePage};
 use crate::{
-    protocol::{Command, Jobs, RunScope, ToolOutcome, ToolProblem},
-    test_support::run_scope,
+    protocol::{CallId, Command, Jobs, LiveEvent, Picture, RunScope, ToolOutcome, ToolProblem},
+    test_support::{run_scope, watched_run_scope},
     tools::{
         built_in::trying_apps::RunApp, BackgroundJobs, Browser, CommandError, CommandResult,
         Commands, Talk, TypedTool,
@@ -85,6 +85,19 @@ impl Bench {
     /// Whether everything worked, and what the model reads.
     pub async fn steps(&self, arguments: Value) -> (Option<ToolProblem>, String) {
         text(self.used.run(read(arguments), &self.scope).await)
+    }
+
+    /// What came of it, and the picture that the user sees meanwhile.
+    pub async fn picture(&self, arguments: Value) -> (ToolOutcome, Option<Picture>) {
+        let (mut scope, mut live) = watched_run_scope();
+        scope.call = Some(CallId("c1".into()));
+        let outcome = self.look.run(read(arguments), &scope).await;
+        let shown = match live.try_recv() {
+            Ok(LiveEvent::PictureTaken { picture, .. }) => Some(picture),
+            Ok(other) => panic!("{other:?}"),
+            Err(_) => None,
+        };
+        (outcome, shown)
     }
 
     pub async fn look(&self, arguments: Value) -> String {

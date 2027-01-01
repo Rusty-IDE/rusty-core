@@ -117,6 +117,7 @@ fn a_refused_setting_is_sent_in_another_way() {
         thinking: ThinkingForm::Other,
         hidden_thinking: HiddenThinking::SinceRequest,
         json: JsonForm::InWords,
+        ..Adjustments::default()
     };
     let body = sent(&input, &adjustments, ClaudeThinking::Adaptive);
     assert_eq!(body["max_tokens"], 5_024);

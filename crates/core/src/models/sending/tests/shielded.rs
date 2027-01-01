@@ -5,7 +5,7 @@ use serde_json::json;
 use super::super::secrets::{all_patterns_work, hide, hide_in};
 use crate::{
     models::{
-        formats::tests::{input, thoughtful_reply, user},
+        formats::tests::{input, photo, thoughtful_reply, user},
         Shielded,
     },
     protocol::{
@@ -136,4 +136,15 @@ async fn an_input_without_secrets_is_sent_as_it_is() {
     let shielded = Shielded::new(model.clone(), SecretPolicy::Block);
     shielded.reply(&input, &scope).await.expect("a reply");
     assert_eq!(model.inputs()[0], input);
+}
+
+#[tokio::test]
+async fn a_picture_stays_when_its_text_had_a_secret() {
+    let model = says("ok");
+    let (scope, _live) = watched_run_scope();
+    let shielded = Shielded::new(model.clone(), SecretPolicy::Mask);
+    let input = input(vec![photo("c1", SECRET)]);
+    shielded.reply(&input, &scope).await.expect("a reply");
+    let sent = &model.inputs()[0].history[0];
+    assert_eq!(*sent, photo("c1", "password=[REDACTED]"));
 }

@@ -1,18 +1,59 @@
-use super::{input, thoughtful_reply, user};
+use super::{info, input, photo, thoughtful_reply, user};
 use crate::{
     models::{
         formats::said::{said, Conversation, Said},
-        Adjustments, HiddenThinking,
+        Adjustments, HiddenThinking, SentPictures,
     },
     protocol::{
-        CallId, Entry, EntryNumber, HistoryItem, JobId, JobInfo, JobKind, JobResult, Note, Reason,
-        ToolOutcome, Undone,
+        CallId, Entry, EntryNumber, HistoryItem, JobId, JobInfo, JobKind, JobResult, ModelInput,
+        Note, Reason, ToolOutcome, Undone,
     },
 };
 
 fn read(entry: Entry, expected: &Said<'_>) {
     let item = HistoryItem::Entry(entry);
     assert_eq!(said(&item).as_ref(), Ok(expected));
+}
+
+/// For a model that sees.
+fn read_all<'a>(input: &'a ModelInput, adjustments: &Adjustments) -> Conversation<'a> {
+    let mut info = info();
+    info.can.see_pictures = true;
+    Conversation::new(input, &info, adjustments).expect("it can be read")
+}
+
+/// What is read of each result, and how many pictures are seen with it.
+fn results(conversation: &Conversation<'_>) -> Vec<(String, usize)> {
+    let results = conversation.items.iter().filter_map(|said| match said {
+        Said::ToolResult { text, pictures, .. } => Some((text.to_string(), pictures.len())),
+        Said::User(_) | Said::Reply(_) => None,
+    });
+    results.collect()
+}
+
+#[test]
+fn a_picture_that_is_not_sent_is_said_to_be_missing() {
+    let input = input(vec![user("look"), photo("c1", "old"), photo("c2", "new")]);
+    let sent = |pictures| {
+        let adjustments = Adjustments {
+            pictures,
+            ..Adjustments::default()
+        };
+        results(&read_all(&input, &adjustments))
+    };
+    let seen = |text: &str| (text.to_owned(), 1);
+    assert_eq!(sent(SentPictures::Send), [seen("old"), seen("new")]);
+    let [old, new] = &sent(SentPictures::OnlyNewest)[..] else {
+        panic!("two results");
+    };
+    assert!(old.0.contains("you cannot see") && old.1 == 0, "{old:?}");
+    assert_eq!(*new, seen("new"));
+    let none = sent(SentPictures::LeaveOut);
+    let blind = Conversation::new(&input, &info(), &Adjustments::default());
+    assert_eq!(results(&blind.expect("it can be read")), none);
+    for (text, pictures) in none {
+        assert!(text.contains("you cannot see") && pictures == 0, "{text}");
+    }
 }
 
 #[test]
@@ -53,7 +94,8 @@ fn a_result_belongs_to_its_call() {
     };
     let expected = Said::ToolResult {
         call: &call,
-        text: "text",
+        text: "text".into(),
+        pictures: vec![],
     };
     read(result, &expected);
 }
@@ -74,7 +116,7 @@ fn the_facts_stay_after_the_latest_message_of_the_user() {
     let facts = Said::User("<current name=\"todos\">\none open\n</current>".into());
     let place = |history| {
         let input = input(history);
-        let items = Conversation::new(&input).expect("it can be read").items;
+        let items = read_all(&input, &Adjustments::default()).items;
         items.iter().position(|item| *item == facts)
     };
     let reply = thoughtful_reply;
@@ -96,7 +138,7 @@ fn refused_thinking_is_first_kept_since_the_latest_message() {
         user("two"),
         thoughtful_reply(),
     ]);
-    let conversation = Conversation::new(&input).expect("it can be read");
+    let conversation = read_all(&input, &Adjustments::default());
     let sent = |hidden_thinking| {
         let adjustments = Adjustments {
             hidden_thinking,

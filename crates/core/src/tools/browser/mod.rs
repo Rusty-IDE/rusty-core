@@ -22,6 +22,6 @@ pub use asking_browser::AskingBrowser;
 pub use chrome::Chrome;
 pub use interface::{
     Act, Browser, BrowserError, ElementId, ElementState, LogKind, LogLine, NewPage, PageNode,
-    PageTree, Reading, ServedBy, Showing,
+    PageTree, PictureOf, Reading, ServedBy, Showing,
 };
 pub use page_address::PageAddress;

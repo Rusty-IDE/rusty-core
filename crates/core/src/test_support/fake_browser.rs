@@ -5,9 +5,19 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use async_trait::async_trait;
 
 use crate::{
-    protocol::RunScope,
-    tools::{Act, Browser, BrowserError, LogKind, LogLine, NewPage, PageTree, Reading},
+    protocol::{Picture, PictureData, PictureFormat, RunScope},
+    tools::{Act, Browser, BrowserError, LogKind, LogLine, NewPage, PageTree, PictureOf, Reading},
 };
+
+/// A picture of this size that nobody can open.
+pub fn picture(width: u32, height: u32) -> Picture {
+    Picture {
+        format: PictureFormat::Jpeg,
+        width,
+        height,
+        data: PictureData::new("AAAA"),
+    }
+}
 
 /// Shows one page after another: each act goes to the next, and the last one stays.
 #[derive(Default)]
@@ -85,6 +95,13 @@ impl Browser for FakeBrowser {
 
     async fn read(&self, _: Reading) -> Result<String, BrowserError> {
         Ok("Welcome\nback".into())
+    }
+
+    async fn picture(&self, of: PictureOf) -> Result<Picture, BrowserError> {
+        Ok(match of {
+            PictureOf::Window => picture(1_280, 800),
+            PictureOf::Element(_) => picture(200, 100),
+        })
     }
 
     fn log(&self, after: u64) -> Vec<LogLine> {

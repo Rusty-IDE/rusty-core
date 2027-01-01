@@ -76,6 +76,9 @@ pub struct Abilities {
     pub think: bool,
     /// Answer in a given JSON form.
     pub answer_in_json: bool,
+    /// See pictures. One that cannot is told that they were left out.
+    #[serde(default)]
+    pub see_pictures: bool,
     /// Run tools of its own that we do not control. The gatekeeper refuses such a model.
     pub run_own_tools: bool,
 }

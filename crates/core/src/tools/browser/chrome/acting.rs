@@ -53,7 +53,7 @@ impl Window {
     }
 
     /// Runs the script for an element. What it cannot do is an error.
-    async fn in_page(
+    pub(super) async fn in_page(
         &self,
         element: ElementId,
         what: &str,

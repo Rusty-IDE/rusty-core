@@ -1,11 +1,12 @@
 //! A server of the user: a local one such as Ollama, LM Studio, vLLM or llama.cpp, or an address of a company.
 //!
 //! Known weakness: most local servers do not tell how much their models can read. Without [`OwnServer::window`] it is a
-//! guess, and a server that has less may cut the start of the conversation without telling.
+//! guess, and a server that has less may cut the start of the conversation without telling. Few tell that a model sees
+//! pictures, and then none are sent.
 
 use serde_json::{json, Value};
 
-use super::service::{listed, Service};
+use super::service::{has, listed, Service};
 use crate::{
     models::{
         formats::{messages::ClaudeThinking, DataFormat},
@@ -96,6 +97,9 @@ impl Service for OwnServer {
         let window = json!(window.unwrap_or(WINDOW));
         let longest = json!(tokens(self.longest_reply));
         let mut info = listed(entry, &entry["name"], &window, &longest);
+        info.can.see_pictures = has(&entry["input_modalities"], "image")
+            || has(&entry["architecture"]["input_modalities"], "image")
+            || has(&entry["capabilities"], "vision");
         info.can.think = !self.efforts.is_empty();
         info.efforts.clone_from(&self.efforts);
         info.route = Some(self.format().name().into());

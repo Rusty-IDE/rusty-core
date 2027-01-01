@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::protocol::{
     Approval, ApprovalRequest, BuildReport, CallDecision, CallId, CheckName, CheckReport,
     CompactionReport, ConversationId, Fact, GoalReview, JobInfo, JobResult, MessageId, ModelPick,
-    Reason, Rejection, ReplyEvent, RunId, RunPass, StopReason, Timestamp, Usage, UserMessage,
+    Picture, Reason, Rejection, ReplyEvent, RunId, RunPass, StopReason, Timestamp, Usage,
+    UserMessage,
 };
 
 /// The position of an event in its run: 1, 2, 3, without gaps.
@@ -70,7 +71,7 @@ pub enum RunEvent {
     ToolFinished {
         /// The call.
         call: CallId,
-        /// What it did.
+        /// What it did, without the pictures it took.
         facts: Vec<Fact>,
         /// When it worked. The event itself may be saved later, because results are saved in the order asked. `None` in
         /// runs from before this was saved.
@@ -196,6 +197,13 @@ pub enum LiveEvent {
         call: CallId,
         /// The new output.
         text: String,
+    },
+    /// A tool took a picture. Its result will hold it too.
+    PictureTaken {
+        /// The call.
+        call: CallId,
+        /// The picture.
+        picture: Picture,
     },
     /// Something the user should know, such as that a password was hidden from the model.
     Warning(Reason),

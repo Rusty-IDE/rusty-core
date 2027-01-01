@@ -5,7 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-use crate::protocol::{CallId, Fact, RunScope, ToolName};
+use crate::protocol::{CallId, Fact, Picture, RunScope, ToolName};
 
 /// Something the model can do.
 ///
@@ -128,6 +128,34 @@ pub enum ToolOutcome {
 impl ToolOutcome {
     /// What happened, however it ended.
     pub fn facts(&self) -> &[Fact] {
+        match self {
+            Self::Done { facts, .. } | Self::Failed { facts, .. } | Self::Stopped { facts } => {
+                facts
+            }
+        }
+    }
+
+    /// The pictures among what happened.
+    pub fn pictures(&self) -> impl Iterator<Item = &Picture> {
+        self.facts().iter().filter_map(|fact| {
+            if let Fact::PictureTaken(picture) = fact {
+                Some(picture)
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Takes the pictures out. Everything else stays.
+    pub fn take_pictures(&mut self) -> Vec<Picture> {
+        let pictures = self.pictures().cloned().collect();
+        self.facts_mut()
+            .retain(|fact| !matches!(fact, Fact::PictureTaken(_)));
+        pictures
+    }
+
+    /// What happened, to change it.
+    pub fn facts_mut(&mut self) -> &mut Vec<Fact> {
         match self {
             Self::Done { facts, .. } | Self::Failed { facts, .. } | Self::Stopped { facts } => {
                 facts

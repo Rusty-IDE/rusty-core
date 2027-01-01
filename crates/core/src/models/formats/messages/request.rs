@@ -11,7 +11,8 @@ use crate::{
         Adjustments, ThinkingForm,
     },
     protocol::{
-        Effort, IntegrationName, ModelError, ModelInfo, ModelInput, Reply, ReplyPart, ToolArguments,
+        Effort, IntegrationName, ModelError, ModelInfo, ModelInput, Picture, Reply, ReplyPart,
+        ToolArguments,
     },
 };
 
@@ -56,7 +57,7 @@ pub fn body(
     let mut body = json!({
         "model": info.name.0,
         "system": system.iter().filter_map(|part| text(part)).collect::<Vec<_>>(),
-        "messages": messages(input, adjustments, &Owner::new(integration, info))?,
+        "messages": messages(input, info, adjustments, &Owner::new(integration, info))?,
         "max_tokens": longest.0,
         "stream": true,
     });
@@ -87,17 +88,24 @@ pub fn body(
 /// The conversation. Everything the user, the tools and the core said between two replies becomes one message.
 fn messages(
     input: &ModelInput,
+    info: &ModelInfo,
     adjustments: &Adjustments,
     owner: &Owner,
 ) -> Result<Vec<Value>, ModelError> {
-    let conversation = Conversation::new(input)?;
+    let conversation = Conversation::new(input, info, adjustments)?;
     let mut messages: Vec<(&str, Vec<Value>)> = Vec::new();
     for (place, said) in conversation.items.iter().enumerate() {
         let (role, parts) = match said {
             Said::User(said) => ("user", text(said).into_iter().collect()),
-            Said::ToolResult { call, text } => {
+            Said::ToolResult {
+                call,
+                text,
+                pictures,
+            } => {
                 let id = accepted_id(&call.0);
-                let result = json!({ "type": "tool_result", "tool_use_id": id, "content": text });
+                let content = result(text, pictures);
+                let result =
+                    json!({ "type": "tool_result", "tool_use_id": id, "content": content });
                 ("user", vec![result])
             }
             Said::Reply(reply) => {
@@ -114,6 +122,21 @@ fn messages(
     }
     let message = |(role, content)| json!({ "role": role, "content": content });
     Ok(messages.into_iter().map(message).collect())
+}
+
+/// What a tool gave. Only a text, unless it took pictures.
+fn result(said: &str, pictures: &[&Picture]) -> Value {
+    if pictures.is_empty() {
+        return said.into();
+    }
+    let pictures = pictures.iter().map(|picture| {
+        json!({ "type": "image", "source": {
+            "type": "base64",
+            "media_type": picture.format.media_type(),
+            "data": picture.data.base64(),
+        }})
+    });
+    text(said).into_iter().chain(pictures).collect()
 }
 
 fn reply_parts(reply: &Reply, thinking: Vec<Value>) -> Vec<Value> {
