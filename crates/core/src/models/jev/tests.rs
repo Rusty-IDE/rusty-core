@@ -76,6 +76,8 @@ async fn it_is_asked_with_the_key_and_without_the_users_models() {
         .expect_err("it is down");
     assert!(why.contains("503"), "{why}");
 
+    let address = locked(&provider.asked)[0].url.clone();
+    assert_eq!(address, "https://openrouter.ai/api/v1/decisions");
     let body = provider.body(0);
     assert_eq!(body["model"], "~typesafe/jev-latest");
     let state = body["state"].as_str().expect("a text");
@@ -94,6 +96,30 @@ async fn it_is_asked_with_the_key_and_without_the_users_models() {
         *signed,
         [("authorization".to_owned(), "Bearer key".to_owned())]
     );
+}
+
+#[tokio::test]
+async fn the_user_reads_what_openrouter_says_about_a_failure() {
+    let body = r#"{"error":{"message":"No endpoints found","code":404}}"#;
+    for (body, expected) in [
+        (body, "status 404, \"No endpoints found\""),
+        ("<html>", "status 404"),
+    ] {
+        let provider = Arc::new(FakeProvider::giving(vec![Err(status(404, body))]));
+        let jev = Jev::new(provider, Arc::new(FakeCredentials::holding("key")));
+        let failed = jev.rate(&work("build it"), &jev_model()).await;
+        let NotRated(why) = failed.expect_err("it is not there");
+        assert!(why.ends_with(expected), "{why}");
+    }
+}
+
+#[tokio::test]
+async fn without_a_confidence_the_likeliest_level_says_how_sure_it_is() {
+    let level =
+        json!({ "type": "score", "score": 1.9, "probabilities": { "0": 0, "1": 0.1, "2": 0.9 } });
+    let rating = rated(json!({ "answers": { "question": level } })).await;
+    let rating = rating.expect("it is rated");
+    assert_eq!((rating.level, rating.certainty), (Level::Heavy, 90));
 }
 
 #[tokio::test]

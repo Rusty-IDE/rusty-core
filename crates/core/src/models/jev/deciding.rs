@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{percent, Jev};
+use super::{certainty, percent, Jev};
 use crate::protocol::{Decider, Decision, ModelRef, NotDecided, ToDecide};
 
 const SETTING: &str = "An AI coding agent is working on a user's request inside a code editor. It gathered the facts below \
@@ -22,7 +22,7 @@ const WHEN_MORE_FACTS: &str =
 struct Choice {
     choice: String,
     /// Between 0 and 1.
-    confidence: f64,
+    confidence: Option<f64>,
     /// By the name of the way.
     probabilities: BTreeMap<String, f64>,
 }
@@ -49,7 +49,7 @@ impl Decider for Jev {
                 .map(|way| percent(likely(&way.name)))
                 .collect(),
             needs_facts: answer.choice == MORE_FACTS,
-            certainty: percent(answer.confidence),
+            certainty: certainty(answer.confidence, &answer.probabilities),
             usage,
         })
     }

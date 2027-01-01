@@ -54,6 +54,26 @@ fn at_opencode(name: &str, api: &[&str], reasoning: Value) -> Value {
 }
 
 #[tokio::test]
+async fn opencode_recognizes_image_modalities() {
+    let models = listed(
+        ZEN,
+        json!({ "data": [
+            { "id": "mime", "modalities": { "input": ["text", "image/jpeg", "image/png"] } },
+            { "id": "generic", "modalities": { "input": ["image"] } },
+            { "id": "text", "modalities": { "input": ["text", "application/pdf"] } }
+        ]}),
+    )
+    .await;
+    assert_eq!(
+        models
+            .iter()
+            .map(|model| model.can.see_pictures)
+            .collect::<Vec<_>>(),
+        [true, true, false]
+    );
+}
+
+#[tokio::test]
 async fn opencode_tells_the_format_of_each_model() {
     let models = listed(
         ZEN,

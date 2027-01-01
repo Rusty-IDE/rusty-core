@@ -39,7 +39,7 @@ impl Service for OpenCode {
             }
             None => format_by_name(&info.name.0),
         };
-        info.can.see_pictures = has(&entry["modalities"]["input"], "image");
+        info.can.see_pictures = sees_pictures(&entry["modalities"]["input"]);
         info.can.use_tools = can["tools"]["supported"] != false;
         info.efforts = efforts(&can["reasoning"]["effort"]);
         let only_budget = info.efforts.is_empty() && can["reasoning"]["budget"].is_object();
@@ -57,6 +57,17 @@ impl Service for OpenCode {
     fn headers(&self, input: &ModelInput) -> Vec<(String, String)> {
         vec![("x-opencode-session".into(), input.cache_key.0.to_string())]
     }
+}
+
+fn sees_pictures(inputs: &Value) -> bool {
+    has(inputs, "image")
+        || inputs.as_array().is_some_and(|inputs| {
+            inputs.iter().any(|input| {
+                input
+                    .as_str()
+                    .is_some_and(|kind| kind.starts_with("image/"))
+            })
+        })
 }
 
 /// The format with OpenCode's name for it.

@@ -1,6 +1,6 @@
 //! JEV, a model of OpenRouter that only makes decisions.
 //!
-//! See <https://openrouter.ai/docs>. In 68 choices the old core saved, none failed, one took half a second, and all of them
+//! See <https://openrouter.ai/docs/guides/features/decisions>. In 68 choices the old core saved, none failed, one took half a second, and all of them
 //! cost less than a cent.
 //!
 //! `rating.rs` asks it how hard the work of a request is, and `deciding.rs` which of several ways fits. Both are optional.
@@ -10,7 +10,7 @@ mod rating;
 #[cfg(test)]
 mod tests;
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -20,7 +20,10 @@ use crate::{
     protocol::{Cost, Credentials, ModelRef, Usage},
 };
 
-const ADDRESS: &str = "https://openrouter.ai/api/alpha/decisions";
+/// How many characters of what OpenRouter says about a failure are shown.
+const LONGEST_REASON: usize = 300;
+
+const ADDRESS: &str = "https://openrouter.ai/api/v1/decisions";
 
 /// Asks JEV. It answers how likely each choice is.
 pub struct Jev {
@@ -95,9 +98,28 @@ fn percent(share: f64) -> u8 {
 
 fn reason(failure: &WireFailure) -> String {
     match failure {
-        WireFailure::Status { status, .. } => format!("OpenRouter answered with status {status}"),
+        WireFailure::Status { status, body, .. } => {
+            let answered = format!("OpenRouter answered with status {status}");
+            match said(body) {
+                Some(why) => format!("{answered}, {why:?}"),
+                None => answered,
+            }
+        }
         WireFailure::Connection(why) => format!("the connection failed ({why})"),
         WireFailure::TimedOut => "it took too long".into(),
         WireFailure::Cancelled => "it was stopped".into(),
     }
+}
+
+/// Its own words, which tell a wrong name of the model from an account that may not use it.
+fn said(body: &str) -> Option<String> {
+    let body: Value = serde_json::from_str(body).ok()?;
+    let why = body["error"]["message"].as_str()?.trim();
+    (!why.is_empty()).then(|| why.chars().take(LONGEST_REASON).collect())
+}
+
+/// How sure it is. It may leave that out, and then the most likely answer says it.
+fn certainty(confidence: Option<f64>, probabilities: &BTreeMap<String, f64>) -> u8 {
+    let likeliest = probabilities.values().copied().fold(0.0, f64::max);
+    percent(confidence.unwrap_or(likeliest))
 }

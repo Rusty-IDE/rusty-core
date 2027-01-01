@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{percent, Jev};
+use super::{certainty, Jev};
 use crate::protocol::{Level, ModelRef, NotRated, Rating, WorkRater, WorkToRate};
 
 /// How many characters of a request are sent. Long pasted text says little about difficulty beyond its beginning.
@@ -22,7 +22,7 @@ const TASK: &str = "How capable must the AI model be to complete this request we
 #[derive(Deserialize)]
 struct Score {
     /// Between 0 and 1.
-    confidence: f64,
+    confidence: Option<f64>,
     /// By the place of the level, so "0" is light.
     probabilities: BTreeMap<String, f64>,
 }
@@ -50,7 +50,7 @@ impl WorkRater for Jev {
         Ok(Rating {
             level: levels[0],
             second: levels[1],
-            certainty: percent(score.confidence),
+            certainty: certainty(score.confidence, &score.probabilities),
             usage,
         })
     }
