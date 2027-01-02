@@ -25,12 +25,29 @@ impl Syntax for Kotlin {
 
     fn limitations(&self) -> Vec<String> {
         vec![
-            "resolves package-scoped and imported types, functions and objects (Kotlin or Java), aliased and wildcard imports, `Type(...)` constructions, companion-object calls, `this`/`super` calls, and receivers typed by declarations or constructions".into(),
+            "resolves package-scoped and imported types, functions and objects (Kotlin or Java), aliased and wildcard imports, `Type(...)` constructions, companion-object calls, `this`/`super` calls, and receivers typed by the declaration or construction of a parameter, local or property".into(),
             "a call `Name(...)` whose name is a visible type is a construction; classes without a primary or secondary constructor stay unresolved".into(),
-            "extension functions, infix and operator calls, scope functions (`let`, `apply`, ...), smart casts, delegated properties, receivers of property type, and `this(...)`/`super(...)` delegation calls are not resolved".into(),
+            "extension functions, infix and operator calls, scope functions (`let`, `apply`, ...), smart casts, delegated properties, and `this(...)`/`super(...)` delegation calls are not resolved".into(),
             "one-line class bodies such as `class A { fun b() }` are a parse error in the grammar in use; the calls inside them are withheld".into(),
             "imports of packages outside the workspace are reported as external targets".into(),
         ]
+    }
+
+    fn declared_only(&self, node: Node<'_>) -> bool {
+        node.kind() == "function_declaration" && child_of(node, "function_body").is_none()
+    }
+
+    fn returns(&self, node: Node<'_>, src: &str) -> Option<String> {
+        // A type in front of the parameters is the one that an extension is for.
+        let mut cursor = node.walk();
+        let mut after = node
+            .named_children(&mut cursor)
+            .skip_while(|n| n.kind() != "function_value_parameters");
+        let ty = after.find(|n| matches!(n.kind(), "user_type" | "nullable_type"))?;
+        (node.kind() == "function_declaration").then(|| {
+            let text = src[ty.byte_range()].trim_end_matches('?');
+            type_within(text, &["Optional", "Deferred", "Mono"])
+        })?
     }
 
     fn visit(&self, node: Node<'_>, c: &mut Collector<'_>) -> Action {
@@ -79,17 +96,31 @@ impl Kotlin {
         let Some(name) = node.child_by_field_name("name") else {
             return Action::Descend;
         };
+        let bases = bases(node, c.src);
+        let annotations = annotations(node, c.src);
+        offer_bean(c, annotations.into_iter(), c.text(name), &bases);
         Action::Type(TypeSpec {
             name: c.text(name).to_owned(),
             name_range: (name.start_byte(), name.end_byte()),
             kind: type_kind(node, c.src),
-            bases: bases(node, c.src),
+            bases,
         })
     }
 
     fn visit_function_declaration(&self, node: Node<'_>, c: &mut Collector<'_>) -> Action {
         let name = node.child_by_field_name("name");
         let in_type = c.current_type().is_some() && !c.in_callable();
+        // `@Bean fun a(): A = B()`
+        if annotations(node, c.src).contains(&"@Bean") {
+            let created = child_of(node, "function_body")
+                .and_then(|body| find_within(body, "call_expression"))
+                .and_then(|call| call.named_child(0))
+                .and_then(|callee| segments(callee, c.src)?.pop())
+                .filter(|name| name.starts_with(char::is_uppercase));
+            if let Some(created) = created {
+                c.wired(self.returns(node, c.src), created);
+            }
+        }
         Action::Callable(CallableSpec {
             name: name.map(|n| c.text(n).to_owned()),
             name_range: name.map(|n| (n.start_byte(), n.end_byte())),
@@ -112,6 +143,9 @@ impl Kotlin {
         };
         let list = child_of(node, "class_parameters")
             .or_else(|| child_of(node, "function_value_parameters"));
+        if let Some(list) = list {
+            properties(list, c);
+        }
         Action::Callable(CallableSpec {
             name: c.current_type().map(str::to_owned),
             name_range: Some(keyword.map_or((node.start_byte(), node.end_byte()), |k| {
@@ -159,6 +193,18 @@ fn child_of<'t>(node: Node<'t>, kind: &str) -> Option<Node<'t>> {
     let mut cursor = node.walk();
     let found = node.named_children(&mut cursor).find(|n| n.kind() == kind);
     found
+}
+
+/// `@A` and `@B(..)` in front of a declaration.
+fn annotations<'s>(node: Node<'_>, src: &'s str) -> Vec<&'s str> {
+    let Some(modifiers) = child_of(node, "modifiers") else {
+        return Vec::new();
+    };
+    let mut cursor = modifiers.walk();
+    let all = modifiers.named_children(&mut cursor);
+    all.filter(|n| n.kind() == "annotation")
+        .map(|n| &src[n.byte_range()])
+        .collect()
 }
 
 fn first_token<'t>(node: Node<'t>, kind: &str) -> Option<Node<'t>> {
@@ -234,9 +280,10 @@ fn receiver(node: Node<'_>, src: &str) -> Receiver {
     match segments(node, src) {
         Some(parts) if parts.len() == 1 && parts[0] == "this" => Receiver::SelfValue,
         Some(parts) if parts.len() == 1 && parts[0] == "super" => Receiver::Super,
-        Some(parts) if parts[0] == "this" || parts[0] == "super" => Receiver::Expr,
+        Some(parts) if parts[0] == "this" => Receiver::SelfPath(parts[1..].to_vec()),
+        Some(parts) if parts[0] == "super" => Receiver::Expr,
         Some(parts) => Receiver::Path(parts),
-        None => Receiver::Expr,
+        None => result_of(node, src).unwrap_or(Receiver::Expr),
     }
 }
 
@@ -262,10 +309,32 @@ fn params(list: Option<Node<'_>>, c: &Collector<'_>) -> Vec<(String, Option<Stri
     out
 }
 
+/// `class A(val b: B)` declares a property and a parameter at once.
+fn properties(list: Node<'_>, c: &mut Collector<'_>) {
+    let mut cursor = list.walk();
+    for param in list.named_children(&mut cursor) {
+        let is_property =
+            first_token(param, "val").is_some() || first_token(param, "var").is_some();
+        if let Some(name) = child_of(param, "identifier").filter(|_| is_property) {
+            c.field(c.text(name), declared_type(param, c.src), false);
+        }
+    }
+}
+
 fn declared_type(node: Node<'_>, src: &str) -> Option<String> {
     let ty = child_of(node, "user_type")
         .or_else(|| child_of(node, "nullable_type").and_then(|n| child_of(n, "user_type")))?;
-    simple_type(&src[ty.byte_range()])
+    type_within(
+        &src[ty.byte_range()],
+        &[
+            "Optional",
+            "Deferred",
+            "Lazy",
+            "Provider",
+            "ObjectProvider",
+            "Mono",
+        ],
+    )
 }
 
 fn declare_variables(node: Node<'_>, c: &mut Collector<'_>) {
@@ -317,10 +386,17 @@ fn locals(node: Node<'_>, c: &mut Collector<'_>) {
         .and_then(|callee| segments(callee, c.src))
         .and_then(|parts| parts.last().cloned())
         .filter(|last| last.starts_with(|ch: char| ch.is_ascii_uppercase()));
-    match (declared_type(*declaration, c.src), created) {
+    let declared = declared_type(*declaration, c.src);
+    if c.in_type_body() {
+        return c.field(name, declared.or(created), false);
+    }
+    match (declared, created) {
         (Some(ty), _) => c.declare_typed(name, Some(ty), false, false),
         (None, Some(ty)) => c.declare_typed(name, Some(ty), true, false),
-        (None, None) => c.declare_typed(name, None, false, false),
+        (None, None) => {
+            let value = value.map_or(Receiver::Expr, |value| receiver(*value, c.src));
+            c.declare_value(name, value);
+        }
     }
 }
 
@@ -443,6 +519,17 @@ impl Scheme for KotlinScheme {
     }
 
     fn bare_call_sees_enclosing_type(&self) -> bool {
+        true
+    }
+
+    fn hands_on(&self, name: &str) -> bool {
+        matches!(
+            name,
+            "get" | "orElse" | "orElseThrow" | "await" | "block" | "also" | "apply"
+        )
+    }
+
+    fn bare_name_sees_fields(&self) -> bool {
         true
     }
 

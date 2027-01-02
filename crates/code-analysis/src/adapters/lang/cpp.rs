@@ -15,6 +15,35 @@ use crate::model::{CallableKind, LanguageId};
 
 pub(crate) struct Cpp;
 
+/// What points to another object, or may have one.
+const POINTERS: [&str; 6] = [
+    "unique_ptr",
+    "shared_ptr",
+    "weak_ptr",
+    "optional",
+    "reference_wrapper",
+    "not_null",
+];
+
+/// The class that is named here, and whether it is only pointed to.
+fn class_in(ty: Option<Node<'_>>, src: &str) -> Option<(String, bool)> {
+    let ty = ty.filter(|ty| {
+        let kinds = ["type_identifier", "qualified_identifier", "template_type"];
+        kinds.contains(&ty.kind())
+    })?;
+    let text = &src[ty.byte_range()];
+    let held = type_within(text, &POINTERS)?;
+    let is_pointer = simple_type(text).as_ref() != Some(&held);
+    Some((held, is_pointer))
+}
+
+/// `A` of `std::make_unique<A>()`.
+fn made(value: &str) -> Option<String> {
+    let makes = ["make_unique", "make_shared"].map(|name| value.split_once(name));
+    let (_, rest) = makes.into_iter().flatten().next()?;
+    type_within(&format!("unique_ptr{}", rest.split('(').next()?), &POINTERS)
+}
+
 impl Syntax for Cpp {
     fn language(&self) -> LanguageId {
         LanguageId::Cpp
@@ -34,6 +63,14 @@ impl Syntax for Cpp {
         ]
     }
 
+    fn declared_only(&self, node: Node<'_>) -> bool {
+        is_pure_virtual(node)
+    }
+
+    fn returns(&self, node: Node<'_>, src: &str) -> Option<String> {
+        class_in(node.child_by_field_name("type"), src).map(|(ty, _)| ty)
+    }
+
     fn visit(&self, node: Node<'_>, c: &mut Collector<'_>) -> Action {
         match node.kind() {
             "preproc_include" => self.visit_preproc_include(node, c),
@@ -44,6 +81,12 @@ impl Syntax for Cpp {
             "namespace_definition" => self.visit_namespace_definition(node, c),
             "class_specifier" | "struct_specifier" => self.visit_class_specifier(node, c),
             "function_definition" => self.function(node, c),
+            // `virtual void f() = 0;` is written nowhere else, unlike other declarations.
+            "field_declaration" if is_pure_virtual(node) => self.function(node, c),
+            "field_declaration" => {
+                fields(node, c);
+                Action::Descend
+            }
             "lambda_expression" => self.visit_lambda_expression(node, c),
             "declaration" => {
                 self.declaration(node, c);
@@ -157,6 +200,30 @@ fn function_declarator(node: Node<'_>) -> Option<Node<'_>> {
     }
 }
 
+fn is_pure_virtual(node: Node<'_>) -> bool {
+    // A pointer to a function can be given a value as well, but its name is in parentheses.
+    let named = function_declarator(node).and_then(|node| node.child_by_field_name("declarator"));
+    node.kind() == "field_declaration"
+        && node.child_by_field_name("default_value").is_some()
+        && named.is_some_and(|name| name.kind() == "field_identifier")
+}
+
+/// The fields that one declaration in a class has, with the class that they hold or point to.
+fn fields(node: Node<'_>, c: &mut Collector<'_>) {
+    let ty = class_in(node.child_by_field_name("type"), c.src);
+    let mut cursor = node.walk();
+    for declarator in node.children_by_field_name("declarator", &mut cursor) {
+        let is_function =
+            declarator.kind() == "function_declarator" || function_declarator(declarator).is_some();
+        if let Some(name) = declared_identifier(declarator).filter(|_| !is_function) {
+            if let Some((ty, is_pointer)) = ty.clone() {
+                let by_value = declarator.kind() == "field_identifier" && !is_pointer;
+                c.field(c.text(name), Some(ty), by_value);
+            }
+        }
+    }
+}
+
 fn declared_identifier<'t>(node: Node<'t>) -> Option<Node<'t>> {
     match node.kind() {
         "identifier" | "field_identifier" => Some(node),
@@ -197,17 +264,16 @@ fn params(declarator: Node<'_>, c: &Collector<'_>) -> Vec<(String, Option<String
         if parameter.kind() != "parameter_declaration" {
             continue;
         }
-        let Some(name) = parameter
+        let name = parameter
             .child_by_field_name("declarator")
-            .and_then(declared_identifier)
-        else {
+            .and_then(declared_identifier);
+        if name.is_none() && c.text(parameter) == "void" {
             continue;
-        };
-        let ty = parameter
-            .child_by_field_name("type")
-            .filter(|t| matches!(t.kind(), "type_identifier" | "qualified_identifier"))
-            .and_then(|t| simple_type(c.text(t)));
-        out.push((c.text(name).to_owned(), ty));
+        }
+        let ty = class_in(parameter.child_by_field_name("type"), c.src).map(|(ty, _)| ty);
+        // One without a name counts too, because overloads differ in how many they take.
+        let name = name.map_or_else(String::new, |name| c.text(name).to_owned());
+        out.push((name, ty));
     }
     out
 }
@@ -308,7 +374,7 @@ impl Cpp {
         let class_node = node
             .child_by_field_name("type")
             .filter(|t| matches!(t.kind(), "type_identifier" | "qualified_identifier"));
-        let class_type = class_node.and_then(|t| simple_type(c.text(t)));
+        let class_type = class_in(node.child_by_field_name("type"), c.src);
         let mut cursor = node.walk();
         let declarators: Vec<_> = node
             .children_by_field_name("declarator", &mut cursor)
@@ -318,7 +384,9 @@ impl Cpp {
                 continue;
             };
             let text = c.text(name).to_owned();
-            let by_value = matches!(declarator.kind(), "identifier" | "init_declarator");
+            let inner = declarator.child_by_field_name("declarator");
+            let by_value = declarator.kind() == "identifier"
+                || inner.is_some_and(|inner| inner.kind() == "identifier");
             let value = if declarator.kind() == "init_declarator" {
                 declarator.child_by_field_name("value")
             } else {
@@ -328,10 +396,16 @@ impl Cpp {
                 .filter(|v| v.kind() == "new_expression")
                 .and_then(|v| v.child_by_field_name("type"))
                 .and_then(|t| simple_type(c.text(t)));
+            let constructed = constructed.or_else(|| value.and_then(|v| made(c.text(v))));
             match (&constructed, &class_type) {
                 (Some(ty), _) => c.declare_typed(&text, Some(ty.clone()), true, false),
-                (None, Some(ty)) => c.declare_typed(&text, Some(ty.clone()), by_value, false),
-                (None, None) => c.declare_typed(&text, None, false, false),
+                (None, Some((ty, is_pointer))) => {
+                    c.declare_typed(&text, Some(ty.clone()), by_value && !is_pointer, false);
+                }
+                (None, None) => {
+                    let value = value.map_or(Receiver::Expr, |v| receiver_from(v, c.src));
+                    c.declare_value(&text, value);
+                }
             }
             if let Some(value) = value {
                 if value.kind() == "lambda_expression" {
@@ -585,6 +659,14 @@ impl Scheme for CppScheme {
     }
 
     fn bare_call_sees_enclosing_type(&self) -> bool {
+        true
+    }
+
+    fn hands_on(&self, name: &str) -> bool {
+        matches!(name, "get" | "lock" | "value")
+    }
+
+    fn bare_name_sees_fields(&self) -> bool {
         true
     }
 

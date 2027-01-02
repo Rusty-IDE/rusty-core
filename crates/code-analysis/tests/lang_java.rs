@@ -110,8 +110,8 @@ async fn same_package_types_are_visible_without_imports() {
         .await;
     f.assert_resolved("p/A.java", "go", "make", "p/B.java", "make")
         .await;
-    // `new B().run()` has a call-result receiver: not statically typed here.
-    f.assert_unresolved("p/A.java", "go", "run", "dynamic-receiver")
+    // `new B().run()` is called on what `new B()` gives.
+    f.assert_resolved("p/A.java", "go", "run", "p/B.java", "run")
         .await;
     // A different package does not see B.
     f.assert_unresolved("q/C.java", "go", "B", "unresolved-type")

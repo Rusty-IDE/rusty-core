@@ -1,6 +1,7 @@
 //! Rust: `mod`/`use` module paths over the file layout and inline modules, associated functions,
-//! `impl` blocks, closures and struct-literal typed locals. Traits, macros and generics stay
-//! unresolved.
+//! `impl` blocks, traits, closures and typed locals and fields. Macros stay unresolved.
+
+use std::collections::BTreeSet;
 
 use tree_sitter::{Language, Node};
 
@@ -9,12 +10,18 @@ use crate::adapters::collector::binding_names;
 use crate::adapters::collector::{Action, CallSpec, CallableSpec, Collector, Syntax, TypeSpec};
 use crate::adapters::facts::*;
 use crate::adapters::resolve::{
-    dirname, join_normalized, project_span, ImportHit, ImportLookup, ModuleHit, ModuleLookup,
-    ProjectIndex, ResolutionContext, Scheme,
+    dirname, join_normalized, project_span, Elsewhere, ImportHit, ImportLookup, ModuleHit,
+    ModuleLookup, ProjectIndex, ResolutionContext, Scheme,
 };
 use crate::model::{CallableKind, LanguageId};
 
 pub(crate) struct Rust;
+
+/// What only stands around another type, as far as calls on it matter.
+const AROUND: [&str; 17] = [
+    "Arc", "Rc", "Box", "Option", "Result", "RefCell", "Mutex", "RwLock", "Cow", "Pin", "Weak",
+    "OnceLock", "OnceCell", "LazyLock", "Lazy", "State", "Data",
+];
 
 impl Syntax for Rust {
     fn language(&self) -> LanguageId {
@@ -28,10 +35,18 @@ impl Syntax for Rust {
     fn limitations(&self) -> Vec<String> {
         vec![
             "resolves `mod` declarations by file layout and inline `mod`, `use` paths with `crate`/`self`/`super`, aliases, groups and `pub use` re-exports".into(),
-            "supports free functions, associated functions and methods in `impl` blocks, `Self`/`self` calls, closures, and receivers typed by struct literals or annotations".into(),
-            "trait method dispatch, generics, `dyn`/`impl Trait`, macro-generated code, and calls inside macro invocations are not resolved".into(),
+            "supports free functions, associated functions and methods in `impl` blocks, `Self`/`self` calls, closures, trait methods with every `impl` of the trait, and receivers typed by struct literals, annotations, fields or the bounds of a generic parameter".into(),
+            "implementations from `derive` and other macros, associated types, macro-generated code, and calls inside macro invocations are not resolved".into(),
             "visibility (`pub`) and `cfg` attributes are not evaluated".into(),
         ]
+    }
+
+    fn declared_only(&self, node: Node<'_>) -> bool {
+        node.kind() == "function_signature_item"
+    }
+
+    fn returns(&self, node: Node<'_>, src: &str) -> Option<String> {
+        rust_type(node.child_by_field_name("return_type")?, src)
     }
 
     fn visit(&self, node: Node<'_>, c: &mut Collector<'_>) -> Action {
@@ -51,10 +66,26 @@ impl Syntax for Rust {
                 .child_by_field_name("type")
                 .and_then(|t| simple_type(c.text(t)))
             {
-                Some(name) => Action::Container(last_segment(&name).to_owned()),
+                Some(name) => {
+                    let name = last_segment(&name);
+                    let base = node.child_by_field_name("trait");
+                    if let Some(base) = base.and_then(|base| simple_type(c.text(base))) {
+                        c.implements(name, base, node);
+                    }
+                    Action::Container(name.to_owned())
+                }
                 None => Action::Descend,
             },
             "function_item" => self.visit_function_item(node, c),
+            "function_signature_item" if c.in_type_body() => self.visit_function_item(node, c),
+            "field_declaration" => {
+                let ty = node.child_by_field_name("type");
+                let ty = ty.and_then(|ty| rust_type(ty, c.src));
+                if let Some(name) = node.child_by_field_name("name") {
+                    c.field(c.text(name), ty, false);
+                }
+                Action::Descend
+            }
             "closure_expression" => Action::Callable(CallableSpec {
                 name: None,
                 name_range: None,
@@ -98,6 +129,9 @@ impl Rust {
         let Some(name) = node.child_by_field_name("name") else {
             return Action::Descend;
         };
+        // `trait A: B`
+        let bounds = node.child_by_field_name("bounds");
+        let bases = bounds.map(|bounds| bound_names(bounds, c.src));
         Action::Type(TypeSpec {
             name: c.text(name).to_owned(),
             name_range: (name.start_byte(), name.end_byte()),
@@ -106,7 +140,7 @@ impl Rust {
                 "trait_item" => TypeKind::Trait,
                 _ => TypeKind::Struct,
             },
-            bases: Vec::new(),
+            bases: bases.unwrap_or_default(),
         })
     }
 
@@ -129,6 +163,13 @@ impl Rust {
 
     fn visit_for_expression(&self, node: Node<'_>, c: &mut Collector<'_>) -> Action {
         if let Some(pattern) = node.child_by_field_name("pattern") {
+            // `if let Some(a) = b`
+            let value = node.child_by_field_name("value");
+            let value = value.filter(|_| node.kind() == "let_condition");
+            if let Some((name, value)) = held_binding(pattern, c).zip(value) {
+                c.declare_value(name, receiver_from(held_value(value, c.src), c.src));
+                return Action::Descend;
+            }
             let mut names = Vec::new();
             binding_names(pattern, c.src, &mut names);
             for name in names {
@@ -139,13 +180,85 @@ impl Rust {
     }
 }
 
-fn rust_type(text: &str) -> Option<String> {
-    let mut text = text.trim().trim_start_matches('&').trim();
-    if let Some(rest) = text.strip_prefix('\'') {
-        text = rest.split_once(' ').map_or("", |(_, rest)| rest).trim();
+/// `a` of `Some(a)` and `Ok(a)`. It has the type of the value, because types are kept without what holds them.
+fn held_binding<'s>(pattern: Node<'_>, c: &Collector<'s>) -> Option<&'s str> {
+    let holder = pattern.child_by_field_name("type")?;
+    let inner = pattern.named_child(1)?;
+    let holds = matches!(c.text(holder), "Some" | "Ok")
+        && pattern.kind() == "tuple_struct_pattern"
+        && inner.kind() == "identifier";
+    holds.then(|| c.text(inner))
+}
+
+fn rust_type(node: Node<'_>, src: &str) -> Option<String> {
+    let ty = type_within(&src[node.byte_range()], &AROUND)?;
+    Some(bound_of(node, &ty, src).unwrap_or(ty))
+}
+
+/// The traits in `: A + B<C>`.
+fn bound_names(bounds: Node<'_>, src: &str) -> Vec<String> {
+    let mut cursor = bounds.walk();
+    let bounds = bounds.named_children(&mut cursor);
+    let types = bounds.filter(|bound| bound.kind() != "lifetime");
+    types
+        .filter_map(|bound| simple_type(&src[bound.byte_range()]))
+        .collect()
+}
+
+/// The first trait that a generic parameter with this name has to have: `A` of `fn f<T: A>(t: T)`.
+fn bound_of(node: Node<'_>, name: &str, src: &str) -> Option<String> {
+    let mut around = node.parent();
+    while let Some(item) = around {
+        let generic = item.child_by_field_name("type_parameters");
+        let mut cursor = item.walk();
+        let clause = item
+            .named_children(&mut cursor)
+            .find(|n| n.kind() == "where_clause");
+        for list in [generic, clause].into_iter().flatten() {
+            let mut cursor = list.walk();
+            for one in list.named_children(&mut cursor) {
+                let named = one
+                    .child_by_field_name("name")
+                    .or_else(|| one.child_by_field_name("left"));
+                let is_it = named.is_some_and(|named| &src[named.byte_range()] == name);
+                let bounds = one.child_by_field_name("bounds").filter(|_| is_it);
+                let traits = bounds.map(|bounds| bound_names(bounds, src));
+                if let Some(first) = traits.and_then(|traits| traits.into_iter().next()) {
+                    return Some(first);
+                }
+            }
+        }
+        // Items do not see the parameters of what is around them, except for those of an `impl` or `trait`.
+        if matches!(
+            item.kind(),
+            "impl_item" | "trait_item" | "struct_item" | "mod_item"
+        ) {
+            return None;
+        }
+        around = item.parent();
     }
-    let text = text.strip_prefix("mut ").unwrap_or(text).trim();
-    simple_type(text)
+    None
+}
+
+/// What a value is, without what only holds it: `a` of `Arc::new(a)` and `Some(a)`.
+fn held_value<'t>(mut value: Node<'t>, src: &str) -> Node<'t> {
+    loop {
+        let function = value
+            .child_by_field_name("function")
+            .filter(|_| value.kind() == "call_expression");
+        let arguments = value.child_by_field_name("arguments");
+        let (Some(function), Some(arguments)) = (function, arguments) else {
+            return value;
+        };
+        let text = &src[function.byte_range()];
+        let holder = text.strip_suffix("::new").map(last_segment);
+        let holds =
+            matches!(text, "Some" | "Ok") || holder.is_some_and(|holder| AROUND.contains(&holder));
+        match arguments.named_child(0).filter(|_| holds) {
+            Some(inner) => value = inner,
+            None => return value,
+        }
+    }
 }
 
 fn fn_params(node: Node<'_>, c: &Collector<'_>) -> Vec<(String, Option<String>)> {
@@ -160,7 +273,7 @@ fn fn_params(node: Node<'_>, c: &Collector<'_>) -> Vec<(String, Option<String>)>
         }
         let ty = parameter
             .child_by_field_name("type")
-            .and_then(|t| rust_type(c.text(t)));
+            .and_then(|t| rust_type(t, c.src));
         if let Some(pattern) = parameter.child_by_field_name("pattern") {
             let mut names = Vec::new();
             binding_names(pattern, c.src, &mut names);
@@ -272,7 +385,12 @@ impl Rust {
         let Some(pattern) = node.child_by_field_name("pattern") else {
             return;
         };
-        let value = node.child_by_field_name("value");
+        let value = node
+            .child_by_field_name("value")
+            .map(|value| held_value(value, c.src));
+        if let Some((name, value)) = held_binding(pattern, c).zip(value) {
+            return c.declare_value(name, receiver_from(value, c.src));
+        }
         if pattern.kind() != "identifier" {
             let mut names = Vec::new();
             binding_names(pattern, c.src, &mut names);
@@ -284,14 +402,23 @@ impl Rust {
         let name = c.text(pattern).to_owned();
         let annotated = node
             .child_by_field_name("type")
-            .and_then(|t| rust_type(c.text(t)));
+            .and_then(|t| rust_type(t, c.src));
         let literal = value
             .filter(|v| v.kind() == "struct_expression")
             .and_then(|v| v.child_by_field_name("name"))
-            .and_then(|n| simple_type(c.text(n)));
+            .and_then(|n| simple_type(c.text(n)))
+            .map(|ty| match c.current_type() {
+                Some(own) if ty == "Self" => own.to_owned(),
+                _ => ty,
+            });
         match literal {
             Some(ty) => c.declare_typed(&name, Some(ty), true, false),
-            None => c.declare_typed(&name, annotated, false, false),
+            None => {
+                c.declare_typed(&name, annotated, false, false);
+                if let Some(value) = value {
+                    c.declare_value(&name, receiver_from(value, c.src));
+                }
+            }
         }
         if let Some(value) = value.filter(|v| v.kind() == "closure_expression") {
             c.name_closure(value, &name);
@@ -387,6 +514,30 @@ fn crate_root(project: &ProjectIndex<'_>, from: &str) -> Option<String> {
         }
         dir = dirname(&dir).to_owned();
     }
+}
+
+/// The library of the workspace with this name. `Cargo.toml` is not read, so the folder has to tell: `core` or `rusty-core` for
+/// `rusty_core`.
+fn crate_named(project: &ProjectIndex<'_>, from: &str, name: &str) -> Option<String> {
+    if matches!(name, "std" | "core" | "alloc") {
+        return None;
+    }
+    let fits = |root: &&&str| {
+        let folder = last_segment(dirname(dirname(root))).replace('-', "_");
+        let before = name.strip_suffix(&folder);
+        before.is_some_and(|before| before.is_empty() || before.ends_with('_'))
+    };
+    // A longer name of the folder says more. After that, the nearest one is meant.
+    let near = |root: &str| {
+        let same = from.split('/').zip(root.split('/'));
+        same.take_while(|(one, other)| one == other).count()
+    };
+    let best = project
+        .crate_roots()
+        .iter()
+        .filter(fits)
+        .max_by_key(|root| (last_segment(dirname(dirname(root))).len(), near(root)))?;
+    Some((*best).to_owned())
 }
 
 fn file_stem(path: &str) -> &str {
@@ -518,7 +669,8 @@ fn resolve_segments(
                     other => other,
                 };
             }
-            match child_module(project, file_path, ns, other) {
+            let own = child_module(project, file_path, ns, other);
+            match own.or_else(|| Some((crate_named(project, file_path, other)?, String::new()))) {
                 Some(found) => state = found,
                 None => return Res::Unknown,
             }
@@ -553,7 +705,21 @@ fn find_member(
     depth: usize,
     out: &mut Vec<(String, String)>,
 ) {
-    if depth > 5 {
+    let seen = &mut BTreeSet::new();
+    find_member_in(project, path, ns, name, depth, out, seen);
+}
+
+fn find_member_in(
+    project: &ProjectIndex<'_>,
+    path: &str,
+    ns: &str,
+    name: &str,
+    depth: usize,
+    out: &mut Vec<(String, String)>,
+    seen: &mut BTreeSet<(String, String, String)>,
+) {
+    let place = (path.to_owned(), ns.to_owned(), name.to_owned());
+    if depth > 5 || !seen.insert(place) {
         return;
     }
     let Some(file) = project.file(path) else {
@@ -573,11 +739,14 @@ fn find_member(
         out.push((path.to_owned(), ns.to_owned()));
         return;
     }
-    for import in file
-        .imports
-        .iter()
-        .filter(|i| i.kind == ImportKind::Named && i.local == name)
-    {
+    for import in file.imports.iter().filter(|i| {
+        (i.kind == ImportKind::Named && i.local == name) || i.kind == ImportKind::Wildcard
+    }) {
+        let member = if import.kind == ImportKind::Wildcard {
+            name
+        } else {
+            &import.imported
+        };
         let segments: Vec<String> = import
             .module
             .split("::")
@@ -589,7 +758,7 @@ fn find_member(
             ns: next_ns,
         } = resolve_segments(project, path, file, ns, &segments, 0)
         {
-            find_member(project, &next, &next_ns, &import.imported, depth + 1, out);
+            find_member_in(project, &next, &next_ns, member, depth + 1, out, seen);
         }
     }
 }
@@ -597,6 +766,37 @@ fn find_member(
 impl Scheme for RustScheme {
     fn language(&self) -> LanguageId {
         LanguageId::Rust
+    }
+
+    fn members_elsewhere(&self) -> Elsewhere {
+        Elsewhere::WhereVisible
+    }
+
+    fn hands_on(&self, name: &str) -> bool {
+        matches!(
+            name,
+            "unwrap"
+                | "expect"
+                | "unwrap_or_default"
+                | "clone"
+                | "cloned"
+                | "borrow"
+                | "borrow_mut"
+                | "lock"
+                | "read"
+                | "write"
+                | "as_ref"
+                | "as_mut"
+                | "as_deref"
+                | "upgrade"
+                | "to_owned"
+                | "ok"
+                | "ok_or"
+                | "ok_or_else"
+                | "map_err"
+                | "context"
+                | "with_context"
+        )
     }
 
     fn named_import(&self, ctx: &ResolutionContext<'_>, name: &str) -> ImportLookup {
@@ -618,6 +818,10 @@ impl Scheme for RustScheme {
                 Res::Module { path, ns } => {
                     let mut found = Vec::new();
                     find_member(ctx.project, &path, &ns, &import.imported, 0, &mut found);
+                    if found.is_empty() && !segments.first().is_some_and(|first| is_anchor(first)) {
+                        let full = format!("{}::{}", import.module, import.imported);
+                        lookup.external = Some((full, span.clone()));
+                    }
                     for (target, target_ns) in found {
                         lookup.hits.push(ImportHit {
                             path: target,
@@ -642,6 +846,36 @@ impl Scheme for RustScheme {
                         lookup.external = Some((full, span));
                     }
                 }
+            }
+        }
+        if !lookup.hits.is_empty() || lookup.external.is_some() {
+            return lookup;
+        }
+        for import in ctx.file.imports.iter() {
+            if import.kind != ImportKind::Wildcard {
+                continue;
+            }
+            let segments: Vec<String> = import
+                .module
+                .split("::")
+                .filter(|part| !part.is_empty())
+                .map(str::to_owned)
+                .collect();
+            let (project, ns) = (ctx.project, ctx.namespace);
+            let module = resolve_segments(project, ctx.path, ctx.file, ns, &segments, 0);
+            if let Res::Module { path, ns } = module {
+                let mut found = Vec::new();
+                find_member(ctx.project, &path, &ns, name, 0, &mut found);
+                lookup
+                    .hits
+                    .extend(found.into_iter().map(|(path, ns)| ImportHit {
+                        path,
+                        member: name.to_owned(),
+                        via_type: None,
+                        namespace: Some(ns),
+                        rule: "glob-import",
+                        span: project_span(ctx.path, import.start, import.end),
+                    }));
             }
         }
         lookup

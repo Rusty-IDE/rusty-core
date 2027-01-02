@@ -33,11 +33,22 @@ impl Syntax for Php {
 
     fn limitations(&self) -> Vec<String> {
         vec![
-            "resolves namespaces, `use`/`use function` imports and aliases, constructors, static calls, `$this`/`self`/`static`/`parent` calls, and receivers typed by `new`".into(),
+            "resolves namespaces, `use`/`use function` imports and aliases, constructors, static calls, `$this`/`self`/`static`/`parent` calls, and receivers typed by `new` or by the declaration of a parameter or property".into(),
             "functions in other files are visible only through literal `include`/`require` (dynamic includes and autoloaders are not followed)".into(),
             "variable functions (`$f()`), variable method names, `call_user_func`, magic methods, and traits' use-conflict rules stay unresolved".into(),
             "classes are found by namespace declaration, not by PSR-4 file layout".into(),
         ]
+    }
+
+    fn declared_only(&self, node: Node<'_>) -> bool {
+        node.kind() == "method_declaration" && node.child_by_field_name("body").is_none()
+    }
+
+    fn returns(&self, node: Node<'_>, src: &str) -> Option<String> {
+        type_within(
+            &src[node.child_by_field_name("return_type")?.byte_range()],
+            &[],
+        )
     }
 
     fn visit(&self, node: Node<'_>, c: &mut Collector<'_>) -> Action {
@@ -59,6 +70,16 @@ impl Syntax for Php {
                     if member.kind() == "use_declaration" {
                         collect_names(member, c.src, &mut bases);
                     }
+                }
+            }
+            // `#[AsAlias(A::class)]` of Symfony.
+            if let Some(attributes) = node.child_by_field_name("attributes") {
+                let text = c.text(attributes);
+                let alias = text.split_once("AsAlias(").map(|(_, rest)| rest);
+                let service = alias.and_then(|rest| rest.split_once("::class"));
+                if let Some((service, _)) = service {
+                    let service = last_segment(service.trim_start_matches("id:").trim());
+                    c.wired(Some(service.to_owned()), c.text(name).to_owned());
                 }
             }
             return Action::Type(TypeSpec {
@@ -117,6 +138,37 @@ impl Syntax for Php {
                 namespace: None,
                 params: params(node, c),
             }),
+            "property_declaration" => {
+                let ty = declared_type(node, c.src);
+                let mut cursor = node.walk();
+                for element in node.named_children(&mut cursor) {
+                    if let Some(name) = element.child_by_field_name("name") {
+                        let field = c.text(name).trim_start_matches('$');
+                        c.field(field, ty.clone(), false);
+                        // What a service provider of Laravel lists.
+                        let values = element
+                            .child_by_field_name("default_value")
+                            .filter(|_| matches!(field, "bindings" | "singletons"));
+                        let mut cursor = element.walk();
+                        let pairs: Vec<_> = values
+                            .map(|values| values.named_children(&mut cursor).collect())
+                            .unwrap_or_default();
+                        for pair in pairs {
+                            if let Some((service, used)) = two_classes(pair, c.src) {
+                                c.wired(Some(service), used);
+                            }
+                        }
+                    }
+                }
+                Action::Descend
+            }
+            "property_promotion_parameter" => {
+                if let Some(name) = node.child_by_field_name("name") {
+                    let ty = declared_type(node, c.src);
+                    c.field(c.text(name).trim_start_matches('$'), ty, false);
+                }
+                Action::Descend
+            }
             "assignment_expression" => {
                 self.assignment(node, c);
                 Action::Descend
@@ -126,6 +178,9 @@ impl Syntax for Php {
                 Action::Descend
             }
             "member_call_expression" | "nullsafe_member_call_expression" => {
+                if let Some((service, used)) = container_binding(node, c.src) {
+                    c.wired(Some(service), used);
+                }
                 self.member_call(node, c);
                 Action::Descend
             }
@@ -159,6 +214,49 @@ fn collect_names(node: Node<'_>, src: &str, out: &mut Vec<String>) {
     }
 }
 
+fn declared_type(node: Node<'_>, src: &str) -> Option<String> {
+    let ty = node.child_by_field_name("type")?;
+    type_within(&src[ty.byte_range()], &[])
+}
+
+/// `A` and `B` of `A::class => B::class` and of `A::class, B::class`.
+fn two_classes(node: Node<'_>, src: &str) -> Option<(String, String)> {
+    let mut cursor = node.walk();
+    let names = node.named_children(&mut cursor).map(|one| {
+        let name = src[one.byte_range()].strip_suffix("::class")?;
+        Some(last_segment(name).to_owned())
+    });
+    let names: Option<Vec<_>> = names.take(3).collect();
+    let [service, implementation] = names?.try_into().ok()?;
+    Some((service, implementation))
+}
+
+/// `$this->app->bind(A::class, B::class)` of Laravel.
+fn container_binding(node: Node<'_>, src: &str) -> Option<(String, String)> {
+    let name = node.child_by_field_name("name")?;
+    let is_binding = matches!(
+        &src[name.byte_range()],
+        "bind" | "singleton" | "scoped" | "bindIf" | "singletonIf"
+    );
+    two_classes(node.child_by_field_name("arguments")?, src).filter(|_| is_binding)
+}
+
+/// `b` and `c` of `$this->b->c`.
+fn own_fields(node: Node<'_>, src: &str) -> Option<Vec<String>> {
+    if node.kind() == "variable_name" {
+        return (&src[node.byte_range()] == "$this").then(Vec::new);
+    }
+    let reads_field = matches!(
+        node.kind(),
+        "member_access_expression" | "nullsafe_member_access_expression"
+    );
+    let object = node.child_by_field_name("object").filter(|_| reads_field)?;
+    let name = node.child_by_field_name("name")?;
+    let mut fields = own_fields(object, src)?;
+    fields.push((name.kind() == "name").then(|| src[name.byte_range()].to_owned())?);
+    Some(fields)
+}
+
 fn params(node: Node<'_>, c: &Collector<'_>) -> Vec<(String, Option<String>)> {
     let mut out = Vec::new();
     if let Some(parameters) = node.child_by_field_name("parameters") {
@@ -167,9 +265,7 @@ fn params(node: Node<'_>, c: &Collector<'_>) -> Vec<(String, Option<String>)> {
             let Some(name) = parameter.child_by_field_name("name") else {
                 continue;
             };
-            let ty = parameter
-                .child_by_field_name("type")
-                .and_then(|t| simple_type(c.text(t).trim_start_matches('?')));
+            let ty = declared_type(parameter, c.src);
             out.push((c.text(name).to_owned(), ty));
         }
     }
@@ -209,8 +305,28 @@ fn php_receiver(node: Node<'_>, src: &str) -> Receiver {
                 Receiver::Path(vec![text.to_owned()])
             }
         }
-        _ => Receiver::Expr,
+        "parenthesized_expression" => node
+            .named_child(0)
+            .map_or(Receiver::Expr, |inner| php_receiver(inner, src)),
+        _ => own_fields(node, src)
+            .map(Receiver::SelfPath)
+            .or_else(|| fields_of_variable(node, src))
+            .or_else(|| result_of(node, src))
+            .unwrap_or(Receiver::Expr),
     }
+}
+
+/// `$a->b->c`.
+fn fields_of_variable(node: Node<'_>, src: &str) -> Option<Receiver> {
+    let text = &src[node.byte_range()];
+    let is_simple = |ch: char| ch.is_alphanumeric() || matches!(ch, '$' | '_' | '-' | '>' | '?');
+    if !node.kind().ends_with("member_access_expression") || !text.chars().all(is_simple) {
+        return None;
+    }
+    let text = text.replace("?->", "->");
+    Some(Receiver::Path(
+        text.split("->").map(str::to_owned).collect(),
+    ))
 }
 
 impl Php {
@@ -292,18 +408,27 @@ impl Php {
         let Some(left) = node.child_by_field_name("left") else {
             return;
         };
-        if left.kind() != "variable_name" {
-            return;
-        }
-        let name = c.text(left).to_owned();
         let right = node.child_by_field_name("right");
         let created = right
             .filter(|r| r.kind() == "object_creation_expression")
             .and_then(creation_type)
             .and_then(|ty| type_name(ty, c.src));
+        if left.kind() != "variable_name" {
+            // `$this->a = $a` gives a property without a type the one of the parameter.
+            if let Some([name]) = own_fields(left, c.src).as_deref() {
+                let given = right.filter(|right| right.kind() == "variable_name");
+                let given = given.and_then(|given| c.local_type(c.text(given)));
+                c.field(name, created.or(given), false);
+            }
+            return;
+        }
+        let name = c.text(left).to_owned();
         match created {
             Some(ty) => c.declare_typed(&name, Some(ty), true, false),
-            None => c.declare_typed(&name, None, false, false),
+            None => {
+                let value = right.map_or(Receiver::Expr, |right| php_receiver(right, c.src));
+                c.declare_value(&name, value);
+            }
         }
         if let Some(right) = right {
             if matches!(right.kind(), "anonymous_function" | "arrow_function") {

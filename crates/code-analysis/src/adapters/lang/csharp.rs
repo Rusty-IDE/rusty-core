@@ -22,6 +22,38 @@ const TYPE_KINDS: [(&str, TypeKind); 5] = [
     ("record_declaration", TypeKind::Class),
 ];
 
+fn held_type(text: &str) -> Option<String> {
+    type_within(text, &["Task", "ValueTask", "Nullable", "Lazy"])
+}
+
+/// What ASP.NET is told to use for a type: `AddScoped<IA, A>()` or `AddScoped(typeof(IA), typeof(A))`.
+fn registration(node: Node<'_>, src: &str) -> Option<(String, String)> {
+    let name = node
+        .child_by_field_name("function")?
+        .child_by_field_name("name")?;
+    let text = &src[name.byte_range()];
+    let method = text.split('<').next()?.trim_start_matches("Try");
+    if !["AddScoped", "AddSingleton", "AddTransient"].contains(&method) {
+        return None;
+    }
+    let (list, is_typeof) = match find_within(name, "type_argument_list") {
+        Some(list) => (list, false),
+        None => (node.child_by_field_name("arguments")?, true),
+    };
+    let mut cursor = list.walk();
+    let types = list.named_children(&mut cursor).filter_map(|one| {
+        let ty = if is_typeof {
+            find_within(one, "typeof_expression")?.child_by_field_name("type")?
+        } else {
+            one
+        };
+        simple_type(&src[ty.byte_range()])
+    });
+    let types: Vec<_> = types.collect();
+    let [service, implementation] = types.try_into().ok()?;
+    Some((service, implementation))
+}
+
 impl Syntax for CSharp {
     fn language(&self) -> LanguageId {
         LanguageId::CSharp
@@ -35,8 +67,23 @@ impl Syntax for CSharp {
         vec![
             "resolves namespace-scoped types, `using` namespaces/aliases/static usings, constructors, static calls, `this`/`base` calls, and receivers typed by `new` or declarations".into(),
             "overloads and overriding subtypes are reported as possible targets, never as one exact target".into(),
-            "delegates, reflection, `dynamic`, extension methods, partial-class merging, and target-typed `new()` stay unresolved".into(),
+            "delegates, reflection, `dynamic`, extension methods, and target-typed `new()` stay unresolved".into(),
         ]
+    }
+
+    fn declared_only(&self, node: Node<'_>) -> bool {
+        node.kind() == "method_declaration" && node.child_by_field_name("body").is_none()
+    }
+
+    fn returns(&self, node: Node<'_>, src: &str) -> Option<String> {
+        let ty = node
+            .child_by_field_name("returns")
+            .or_else(|| node.child_by_field_name("type"))?;
+        matches!(
+            node.kind(),
+            "method_declaration" | "local_function_statement"
+        )
+        .then(|| held_type(&src[ty.byte_range()]))?
     }
 
     fn visit(&self, node: Node<'_>, c: &mut Collector<'_>) -> Action {
@@ -129,6 +176,20 @@ impl Syntax for CSharp {
                 self.locals(node, c);
                 Action::Descend
             }
+            "property_declaration" => {
+                declared_field(node, c);
+                Action::Descend
+            }
+            // `class A(B b)`: the whole class can use `b`.
+            "parameter" => {
+                let owner = node.parent().and_then(|list| list.parent());
+                let is_type =
+                    |node: Node<'_>| TYPE_KINDS.iter().any(|(kind, _)| *kind == node.kind());
+                if owner.is_some_and(is_type) {
+                    declared_field(node, c);
+                }
+                Action::Descend
+            }
             "foreach_statement" | "catch_declaration" => {
                 if let Some(name) = node
                     .child_by_field_name("left")
@@ -136,13 +197,16 @@ impl Syntax for CSharp {
                 {
                     let ty = node
                         .child_by_field_name("type")
-                        .and_then(|t| simple_type(c.text(t)))
+                        .and_then(|t| held_type(c.text(t)))
                         .filter(|t| t != "var");
                     c.declare_typed(c.text(name), ty, false, false);
                 }
                 Action::Descend
             }
             "invocation_expression" => {
+                if let Some((service, implementation)) = registration(node, c.src) {
+                    c.wired(Some(service), implementation);
+                }
                 self.invocation(node, c);
                 Action::Descend
             }
@@ -152,6 +216,15 @@ impl Syntax for CSharp {
             }
             _ => Action::Descend,
         }
+    }
+}
+
+/// A field for something with a name and a type.
+fn declared_field(node: Node<'_>, c: &mut Collector<'_>) {
+    if let Some(name) = node.child_by_field_name("name") {
+        let ty = node.child_by_field_name("type");
+        let ty = ty.and_then(|ty| held_type(c.text(ty)));
+        c.field(c.text(name), ty, false);
     }
 }
 
@@ -189,7 +262,7 @@ fn params(node: Node<'_>, c: &Collector<'_>) -> Vec<(String, Option<String>)> {
             if let Some(name) = child.child_by_field_name("name") {
                 let ty = child
                     .child_by_field_name("type")
-                    .and_then(|t| simple_type(c.text(t)));
+                    .and_then(|t| held_type(c.text(t)));
                 out.push((c.text(name).to_owned(), ty));
             }
         }
@@ -251,7 +324,7 @@ impl CSharp {
         let declared = node
             .child_by_field_name("type")
             .map(|t| c.text(t))
-            .and_then(simple_type)
+            .and_then(held_type)
             .filter(|ty| ty != "var");
         let mut cursor = node.walk();
         for declarator in node.named_children(&mut cursor) {
@@ -266,10 +339,21 @@ impl CSharp {
                 .named_children(&mut inner)
                 .find(|n| n.kind() == "object_creation_expression")
                 .and_then(|v| v.child_by_field_name("type"))
-                .and_then(|t| simple_type(c.text(t)));
-            match created {
-                Some(ty) => c.declare_typed(c.text(name), Some(ty), true, false),
-                None => c.declare_typed(c.text(name), declared.clone(), false, false),
+                .and_then(|t| held_type(c.text(t)));
+            if c.in_type_body() {
+                c.field(c.text(name), declared.clone(), false);
+            } else {
+                match created {
+                    Some(ty) => c.declare_typed(c.text(name), Some(ty), true, false),
+                    None => {
+                        c.declare_typed(c.text(name), declared.clone(), false, false);
+                        let count = declarator.named_child_count();
+                        let value = declarator.named_child(count.saturating_sub(1));
+                        if let Some(value) = value.filter(|value| value.id() != name.id()) {
+                            c.declare_value(c.text(name), receiver_from(value, c.src));
+                        }
+                    }
+                }
             }
             let mut inner = declarator.walk();
             let lambda = declarator.named_children(&mut inner).find(|n| {
@@ -295,6 +379,25 @@ impl CSharp {
                 receiver: Receiver::None,
                 range: (function.start_byte(), function.end_byte()),
             }),
+            // `a?.F()`
+            "conditional_access_expression" => {
+                let object = function.child_by_field_name("condition");
+                let mut cursor = function.walk();
+                let member = function
+                    .named_children(&mut cursor)
+                    .find(|child| child.kind() == "member_binding_expression");
+                let name = member.and_then(|member| member.child_by_field_name("name"));
+                let name = name.filter(|name| name.kind() == "identifier");
+                let (Some(object), Some(name)) = (object, name) else {
+                    return dynamic_call(c, function);
+                };
+                c.call(CallSpec {
+                    name: c.text(name).to_owned(),
+                    kind: CallKind::Method,
+                    receiver: receiver_from(object, c.src),
+                    range: (name.start_byte(), name.end_byte()),
+                });
+            }
             "generic_name" => {
                 if let Some(name) = function.named_child(0) {
                     c.call(CallSpec {
@@ -390,6 +493,18 @@ impl Scheme for CSharpScheme {
     }
 
     fn bare_call_sees_enclosing_type(&self) -> bool {
+        true
+    }
+
+    fn types_have_parts(&self) -> bool {
+        true
+    }
+
+    fn hands_on(&self, name: &str) -> bool {
+        matches!(name, "ConfigureAwait" | "GetAwaiter" | "GetResult")
+    }
+
+    fn bare_name_sees_fields(&self) -> bool {
         true
     }
 

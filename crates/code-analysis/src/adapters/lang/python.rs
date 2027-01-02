@@ -27,10 +27,14 @@ impl Syntax for Python {
     fn limitations(&self) -> Vec<String> {
         vec![
             "resolves `import`/`from ... import` of workspace modules and packages (absolute, relative, aliased, `__init__` re-exports, wildcard imports)".into(),
-            "supports functions, classes, `__init__` construction, `self`/`cls` calls, and receivers typed by constructor calls or annotations".into(),
+            "supports functions, classes, `__init__` construction, `self`/`cls` calls, and receivers typed by constructor calls or annotations, also through fields that are set on `self`".into(),
             "decorators, monkey patching, `getattr`, dynamic attributes, metaclasses, and `__all__` filtering are not modelled and stay unresolved".into(),
             "assignments shadow definitions function-wide (conditional definitions are not distinguished)".into(),
         ]
+    }
+
+    fn returns(&self, node: Node<'_>, src: &str) -> Option<String> {
+        annotation(node.child_by_field_name("return_type"), src)
     }
 
     fn visit(&self, node: Node<'_>, c: &mut Collector<'_>) -> Action {
@@ -136,7 +140,17 @@ fn declare_all(node: Node<'_>, c: &mut Collector<'_>) {
 
 fn annotation(node: Option<Node<'_>>, src: &str) -> Option<String> {
     let text = &src[node?.byte_range()];
-    simple_type(text.trim_start_matches(':').trim())
+    let text = text.trim_start_matches(':').trim();
+    // `Optional[A]`, `A | None` and `"A"` are an `A` for whoever calls something on it.
+    let inner = text.rsplit_once("Optional[").map(|(_, inner)| inner);
+    let text = inner
+        .and_then(|inner| inner.strip_suffix(']'))
+        .unwrap_or(text);
+    let text = unquote(text).trim();
+    let text = text.strip_suffix("None").map_or(text, |some| {
+        some.trim_end().strip_suffix('|').unwrap_or(text)
+    });
+    simple_type(text)
 }
 
 fn params(node: Node<'_>, c: &Collector<'_>) -> Vec<(String, Option<String>)> {
@@ -185,11 +199,6 @@ impl Python {
             return;
         };
         let right = node.child_by_field_name("right");
-        if left.kind() != "identifier" {
-            declare_all(left, c);
-            return;
-        }
-        let name = c.text(left).to_owned();
         let annotated = annotation(node.child_by_field_name("type"), c.src);
         let constructed = right
             .filter(|value| value.kind() == "call")
@@ -197,9 +206,32 @@ impl Python {
             .and_then(|function| path_segments(function, c.src))
             .and_then(|segments| segments.last().cloned())
             .filter(|segment| segment.chars().next().is_some_and(char::is_uppercase));
+        if left.kind() == "attribute" {
+            // `self.a = a` gives the field the type of the parameter.
+            if let Some([own, name]) = path_segments(left, c.src).as_deref() {
+                let given = right.filter(|right| right.kind() == "identifier");
+                let given = given.and_then(|given| c.local_type(c.text(given)));
+                if own == "self" {
+                    c.field(name, annotated.or(constructed).or(given), false);
+                }
+            }
+            return;
+        }
+        if left.kind() != "identifier" {
+            declare_all(left, c);
+            return;
+        }
+        let name = c.text(left).to_owned();
+        if c.in_type_body() {
+            c.field(&name, annotated.clone().or(constructed.clone()), false);
+        }
         match (constructed, annotated) {
             (Some(ty), _) => c.declare_typed(&name, Some(ty), true, false),
-            (None, ty) => c.declare_typed(&name, ty, false, false),
+            (None, Some(ty)) => c.declare_typed(&name, Some(ty), false, false),
+            (None, None) => {
+                let value = right.map_or(Receiver::Expr, |right| receiver_from(right, c.src));
+                c.declare_value(&name, value);
+            }
         }
         if let Some(value) = right {
             if value.kind() == "lambda" {

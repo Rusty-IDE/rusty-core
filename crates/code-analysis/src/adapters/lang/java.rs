@@ -22,6 +22,39 @@ const TYPE_KINDS: [(&str, TypeKind); 5] = [
     ("annotation_type_declaration", TypeKind::Interface),
 ];
 
+/// What only holds another object, or promises one.
+const AROUND: [&str; 9] = [
+    "Optional",
+    "CompletableFuture",
+    "CompletionStage",
+    "Future",
+    "Mono",
+    "Provider",
+    "ObjectProvider",
+    "Supplier",
+    "Lazy",
+];
+
+fn held_type(text: &str) -> Option<String> {
+    type_within(text, &AROUND)
+}
+
+/// `@A` and `@B(..)` in front of a declaration.
+fn annotations<'s>(node: Node<'_>, src: &'s str) -> Vec<&'s str> {
+    let mut cursor = node.walk();
+    let modifiers = node
+        .named_children(&mut cursor)
+        .find(|n| n.kind() == "modifiers");
+    let Some(modifiers) = modifiers else {
+        return Vec::new();
+    };
+    let mut cursor = modifiers.walk();
+    let all = modifiers.named_children(&mut cursor);
+    all.filter(|n| n.kind().ends_with("annotation"))
+        .map(|n| &src[n.byte_range()])
+        .collect()
+}
+
 impl Syntax for Java {
     fn language(&self) -> LanguageId {
         LanguageId::Java
@@ -33,11 +66,20 @@ impl Syntax for Java {
 
     fn limitations(&self) -> Vec<String> {
         vec![
-            "resolves package-scoped types, single-type/wildcard/static imports, constructors, static calls, `this`/`super` calls, and receivers typed by `new` or declarations".into(),
+            "resolves package-scoped types, single-type/wildcard/static imports, constructors, static calls, `this`/`super` calls, and receivers typed by `new` or by the declaration of a parameter, local or field".into(),
             "overloads and overriding subtypes are reported as possible targets, never as one exact target".into(),
-            "reflection, method references, generics-based dispatch, anonymous-class members, and explicit `this(...)`/`super(...)` constructor calls are not resolved".into(),
+            "reflection, method references, types of generic parameters, generics-based dispatch, anonymous-class members, and explicit `this(...)`/`super(...)` constructor calls are not resolved".into(),
             "imports of packages outside the workspace are reported as external targets".into(),
         ]
+    }
+
+    fn declared_only(&self, node: Node<'_>) -> bool {
+        node.kind() == "method_declaration" && node.child_by_field_name("body").is_none()
+    }
+
+    fn returns(&self, node: Node<'_>, src: &str) -> Option<String> {
+        let ty = node.child_by_field_name("type")?;
+        (node.kind() == "method_declaration").then(|| held_type(&src[ty.byte_range()]))?
     }
 
     fn visit(&self, node: Node<'_>, c: &mut Collector<'_>) -> Action {
@@ -58,6 +100,12 @@ impl Syntax for Java {
                     collect_types(child, c.src, &mut bases);
                 }
             }
+            offer_bean(
+                c,
+                annotations(node, c.src).into_iter(),
+                c.text(name),
+                &bases,
+            );
             return Action::Type(TypeSpec {
                 name: c.text(name).to_owned(),
                 name_range: (name.start_byte(), name.end_byte()),
@@ -84,6 +132,16 @@ impl Syntax for Java {
             | "constructor_declaration"
             | "compact_constructor_declaration" => {
                 let name = node.child_by_field_name("name");
+                // `@Bean A a() { return new B(); }`
+                if annotations(node, c.src).contains(&"@Bean") {
+                    let created = find_within(node, "return_statement")
+                        .and_then(|given| find_within(given, "object_creation_expression"))
+                        .and_then(|created| created.child_by_field_name("type"))
+                        .and_then(|ty| simple_type(c.text(ty)));
+                    if let Some(created) = created {
+                        c.wired(self.returns(node, c.src), created);
+                    }
+                }
                 Action::Callable(CallableSpec {
                     name: name.map(|n| c.text(n).to_owned()),
                     name_range: name.map(|n| (n.start_byte(), n.end_byte())),
@@ -113,8 +171,30 @@ impl Syntax for Java {
                 if let Some(name) = node.child_by_field_name("name") {
                     let ty = node
                         .child_by_field_name("type")
-                        .and_then(|t| simple_type(c.text(t)));
+                        .and_then(|t| held_type(c.text(t)));
                     c.declare_typed(c.text(name), ty, false, false);
+                }
+                Action::Descend
+            }
+            "field_declaration" => {
+                let ty = node.child_by_field_name("type");
+                let ty = ty.and_then(|ty| held_type(c.text(ty)));
+                let mut cursor = node.walk();
+                for declarator in node.children_by_field_name("declarator", &mut cursor) {
+                    if let Some(name) = declarator.child_by_field_name("name") {
+                        c.field(c.text(name), ty.clone(), false);
+                    }
+                }
+                Action::Descend
+            }
+            // The parts of a record are its fields.
+            "formal_parameter" => {
+                let list = node.parent().and_then(|list| list.parent());
+                let name = node.child_by_field_name("name");
+                if let Some(name) = name.filter(|_| list.is_some_and(is_record)) {
+                    let ty = node.child_by_field_name("type");
+                    let ty = ty.and_then(|ty| held_type(c.text(ty)));
+                    c.field(c.text(name), ty, false);
                 }
                 Action::Descend
             }
@@ -129,6 +209,10 @@ impl Syntax for Java {
             _ => Action::Descend,
         }
     }
+}
+
+fn is_record(node: Node<'_>) -> bool {
+    node.kind() == "record_declaration"
 }
 
 fn collect_types(node: Node<'_>, src: &str, out: &mut Vec<String>) {
@@ -168,7 +252,7 @@ fn params(node: Node<'_>, c: &Collector<'_>) -> Vec<(String, Option<String>)> {
                 }
                 let ty = child
                     .child_by_field_name("type")
-                    .and_then(|t| simple_type(c.text(t)));
+                    .and_then(|t| held_type(c.text(t)));
                 if let Some(name) = name {
                     out.push((c.text(name).to_owned(), ty));
                 }
@@ -235,7 +319,7 @@ impl Java {
         let declared = node
             .child_by_field_name("type")
             .map(|t| c.text(t))
-            .and_then(simple_type)
+            .and_then(held_type)
             .filter(|ty| ty != "var");
         let mut cursor = node.walk();
         for declarator in node.children_by_field_name("declarator", &mut cursor) {
@@ -246,10 +330,15 @@ impl Java {
                 .child_by_field_name("value")
                 .filter(|v| v.kind() == "object_creation_expression")
                 .and_then(|v| v.child_by_field_name("type"))
-                .and_then(|t| simple_type(c.text(t)));
+                .and_then(|t| held_type(c.text(t)));
             match created {
                 Some(ty) => c.declare_typed(c.text(name), Some(ty), true, false),
-                None => c.declare_typed(c.text(name), declared.clone(), false, false),
+                None => {
+                    c.declare_typed(c.text(name), declared.clone(), false, false);
+                    if let Some(value) = declarator.child_by_field_name("value") {
+                        c.declare_value(c.text(name), receiver_from(value, c.src));
+                    }
+                }
             }
         }
     }
@@ -323,6 +412,17 @@ impl Scheme for JavaScheme {
     }
 
     fn bare_call_sees_enclosing_type(&self) -> bool {
+        true
+    }
+
+    fn hands_on(&self, name: &str) -> bool {
+        matches!(
+            name,
+            "get" | "orElse" | "orElseThrow" | "join" | "block" | "getIfAvailable"
+        )
+    }
+
+    fn bare_name_sees_fields(&self) -> bool {
         true
     }
 
@@ -429,7 +529,7 @@ impl Scheme for JavaScheme {
         } else {
             for (path, file) in ctx.project.files() {
                 if path != ctx.path
-                    && file.language == LanguageId::Java
+                    && matches!(file.language, LanguageId::Java | LanguageId::Kotlin)
                     && file.package.is_none()
                     && path.rsplit_once('/').map(|x| x.0) == ctx.path.rsplit_once('/').map(|x| x.0)
                 {

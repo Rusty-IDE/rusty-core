@@ -10,10 +10,10 @@ use crate::api::CallGraphError;
 use crate::model::{LanguageCapabilities, LanguageId};
 
 pub use facts::{
-    CallFact, CallKind, CallableFact, ExportFact, ExtractedFile, ImportFact, ImportKind,
-    LocalBinding, Receiver, TypeFact, TypeKind,
+    CallFact, CallKind, CallableFact, ExportFact, ExtractedFile, FieldFact, ImplementsFact,
+    ImportFact, ImportKind, LocalBinding, Receiver, TypeFact, TypeKind, WiredFact,
 };
-pub use resolve::{LanguageResolver, Outcome, ProjectIndex, ResolutionContext, TargetRef};
+pub use resolve::{LanguageResolver, Outcome, ProjectIndex, ResolutionContext, TargetRef, TypeRef};
 
 use collector::Syntax;
 use resolve::UnresolvedResolver;
@@ -157,7 +157,7 @@ impl LanguageAdapter for TreeSitterAdapter {
     }
 
     fn version(&self) -> &'static str {
-        "tree-sitter-2"
+        "tree-sitter-4"
     }
 
     fn capabilities(&self) -> LanguageCapabilities {

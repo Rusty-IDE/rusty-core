@@ -22,7 +22,13 @@ rule and an explanation, not guessed.
    lexical, member, receiver and inheritance rules; each language supplies a `Scheme`).
 4. `DefaultCallGraph` turns the resolved calls into a `GraphSnapshot` and answers queries (callers,
    callees, traversals) with bounds; `SnapshotRepository` keeps snapshots.
-5. `metrics` measures a file separately: per-function size, cyclomatic complexity, nesting,
+5. `CodeIndex` answers what a click on a method or type asks: what may run, what implements or overrides
+   it, and where a type is declared. What Spring, ASP.NET, Laravel, Symfony, NestJS or Angular is told to
+   use comes first, and the others stay in the list.
+   It keeps the facts of each file and resolves only the one call, so it is quick in large workspaces
+   and can use text that is not saved. It covers Java, Kotlin, C#, PHP, Python, C++,
+   TypeScript, JavaScript, Go and Rust; Java and Kotlin types can implement each other.
+6. `metrics` measures a file separately: per-function size, cyclomatic complexity, nesting,
    parameters, cohesion and error-handling smells, by language dialect.
 
 ## Key types and concepts
@@ -43,6 +49,7 @@ let metrics = rusty_code_analysis::metrics::measure_file(&LanguageId::Rust, path
 
 ## Public API
 
+- `CodeIndex`, `Destination`.
 - `CallGraph`, `CallGraphBuilder`, `DefaultCallGraph`, `GraphSnapshot`, `SnapshotRepository`.
 - `LanguageAdapter`, `LanguageResolver`, the fact types and `Outcome`.
 - `AnalysisSource`, `FileSystemSource`.

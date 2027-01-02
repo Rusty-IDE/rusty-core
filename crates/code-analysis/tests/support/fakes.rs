@@ -147,6 +147,8 @@ impl LanguageAdapter for CountingAdapter {
                     receiver: rusty_code_analysis::Receiver::None,
                     start,
                     end: start + name.len() as u32,
+                    node_start: start,
+                    node_end: start + name.len() as u32,
                 });
             }
             if let Some(name) = word.strip_prefix("fn:") {
@@ -162,6 +164,8 @@ impl LanguageAdapter for CountingAdapter {
                     end: start + name.len() as u32,
                     node_start: start,
                     node_end: start + name.len() as u32,
+                    declared_only: false,
+                    returns: None,
                     locals: Vec::new(),
                 });
             }

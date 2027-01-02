@@ -48,13 +48,13 @@ impl Syntax for Js {
             "resolves relative ES imports/exports (named, default, namespace, re-exports) and CommonJS require of literal relative paths".into(),
             "bare-specifier imports are reported as external targets, not resolved into the workspace".into(),
             "dynamic import(), computed member calls, call/apply/bind, and prototype assignment stay unresolved".into(),
-            "super(...) constructor chaining and tsconfig/package path aliases are not modelled".into(),
+            "super(...) constructor chaining is not modelled, and of the path aliases only `@/`, `~/`, `#/` and `src/`".into(),
             "locals shadow definitions function-wide (block scopes are not distinguished)".into(),
         ];
         if self.typescript {
-            limits.push("type-only imports never produce runtime calls; interface, generic, and union-typed receivers stay uncertain".into());
+            limits.push("type-only imports never produce runtime calls; generic and union-typed receivers stay uncertain, and object literals do not count as implementations of an interface".into());
             limits.push(
-                "explicit simple type annotations and `new` initializers type local receivers"
+                "explicit simple type annotations and `new` initializers type parameters, locals and fields"
                     .into(),
             );
         } else {
@@ -64,6 +64,18 @@ impl Syntax for Js {
             );
         }
         limits
+    }
+
+    fn declared_only(&self, node: Node<'_>) -> bool {
+        matches!(
+            node.kind(),
+            "method_signature" | "abstract_method_signature" | "property_signature"
+        )
+    }
+
+    fn returns(&self, node: Node<'_>, src: &str) -> Option<String> {
+        let given = function_type(node).unwrap_or(node);
+        ts_type(given.child_by_field_name("return_type")?, src)
     }
 
     fn visit(&self, node: Node<'_>, c: &mut Collector<'_>) -> Action {
@@ -76,8 +88,37 @@ impl Syntax for Js {
                 self.export(node, c);
                 Action::Descend
             }
-            "interface_declaration" | "type_alias_declaration" | "ambient_declaration" => {
-                Action::Skip
+            "interface_declaration" | "type_alias_declaration" => interface(node, c),
+            "ambient_declaration" => Action::Skip,
+            "method_signature" | "abstract_method_signature" | "property_signature" => {
+                signature(node, c)
+            }
+            // `constructor(private a: A)` declares a field as well.
+            "required_parameter" | "optional_parameter" => {
+                let mut cursor = node.walk();
+                let is_field = node
+                    .children(&mut cursor)
+                    .any(|n| matches!(n.kind(), "accessibility_modifier" | "readonly"));
+                if let Some(name) = node.child_by_field_name("pattern").filter(|_| is_field) {
+                    let ty = node.child_by_field_name("type");
+                    c.field(c.text(name), ty.and_then(|ty| ts_type(ty, c.src)), false);
+                }
+                Action::Descend
+            }
+            "assignment_expression" => {
+                own_field(node, c);
+                Action::Descend
+            }
+            // `{ provide: A, useClass: B }` of NestJS and Angular.
+            "object" => {
+                let (service, used) = (
+                    named_value(node, "provide", c),
+                    named_value(node, "useClass", c),
+                );
+                if let (Some(service), Some(used)) = (service, used) {
+                    c.wired(Some(service), used);
+                }
+                Action::Descend
             }
             "class_declaration" | "abstract_class_declaration" | "class" => {
                 self.visit_class_declaration(node, c)
@@ -171,6 +212,13 @@ impl Js {
         let name = node
             .child_by_field_name("name")
             .or_else(|| node.child_by_field_name("property"));
+        if let Some(name) = name {
+            let value = node.child_by_field_name("value");
+            let written = node.child_by_field_name("type");
+            let ty = written.and_then(|ty| ts_type(ty, c.src));
+            let ty = ty.or_else(|| value.and_then(|value| created(value, c.src)));
+            c.field(c.text(name), ty, false);
+        }
         if let (Some(name), Some(value)) = (name, node.child_by_field_name("value")) {
             if CLOSURE_KINDS.contains(&value.kind()) {
                 c.name_closure_as(value, c.text(name), CallableKind::Method);
@@ -214,7 +262,107 @@ fn collect_names(node: Node<'_>, src: &str, out: &mut Vec<String>) {
 
 fn ts_type(node: Node<'_>, src: &str) -> Option<String> {
     let text = src[node.byte_range()].trim_start_matches(':').trim();
-    simple_type(text)
+    let around = ["Promise", "Readonly", "Partial", "Required", "NonNullable"];
+    type_within(text, &around)
+}
+
+/// The type of `new A()`, and of `inject(A)` in Angular.
+fn created(value: Node<'_>, src: &str) -> Option<String> {
+    let name = match value.kind() {
+        "new_expression" => value.child_by_field_name("constructor")?,
+        "call_expression" => {
+            let function = value.child_by_field_name("function")?;
+            let argument = value.child_by_field_name("arguments")?.named_child(0)?;
+            let is_class = argument.kind() == "identifier"
+                && src[argument.byte_range()].starts_with(char::is_uppercase);
+            (is_class && &src[function.byte_range()] == "inject").then_some(argument)?
+        }
+        _ => return None,
+    };
+    path_segments(name, src)?.pop()
+}
+
+/// `this.a = a` gives a field without a type the one of the parameter.
+fn own_field(node: Node<'_>, c: &mut Collector<'_>) {
+    let left = node.child_by_field_name("left");
+    let path = left.and_then(|left| path_segments(left, c.src));
+    let (Some([own, name]), Some(right)) = (path.as_deref(), node.child_by_field_name("right"))
+    else {
+        return;
+    };
+    if own == "this" {
+        let ty = created(right, c.src).or_else(|| c.local_type(c.text(right)));
+        c.field(name, ty, false);
+    }
+}
+
+/// The name that is the value of this key in an object.
+fn named_value(object: Node<'_>, key: &str, c: &Collector<'_>) -> Option<String> {
+    let mut cursor = object.walk();
+    let mut pairs = object.named_children(&mut cursor);
+    let pair = pairs.find(|pair| {
+        let name = pair.child_by_field_name("key");
+        name.is_some_and(|name| c.text(name) == key)
+    })?;
+    let value = pair.child_by_field_name("value")?;
+    (value.kind() == "identifier").then(|| c.text(value).to_owned())
+}
+
+/// `interface A { .. }` and `type A = { .. }`. Other names for types have nothing that could be implemented.
+fn interface(node: Node<'_>, c: &mut Collector<'_>) -> Action {
+    let value = node.child_by_field_name("value");
+    let is_object = value.is_none_or(|value| value.kind() == "object_type");
+    let Some(name) = node.child_by_field_name("name").filter(|_| is_object) else {
+        return Action::Skip;
+    };
+    let mut bases = Vec::new();
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        if child.kind() == "extends_type_clause" {
+            collect_names(child, c.src, &mut bases);
+        }
+    }
+    Action::Type(TypeSpec {
+        name: c.text(name).to_owned(),
+        name_range: (name.start_byte(), name.end_byte()),
+        kind: TypeKind::Interface,
+        bases,
+    })
+}
+
+/// The type of a property that holds a function: `a: () => void`.
+fn function_type(node: Node<'_>) -> Option<Node<'_>> {
+    let ty = node.child_by_field_name("type")?.named_child(0)?;
+    (node.kind() == "property_signature" && ty.kind() == "function_type").then_some(ty)
+}
+
+/// A member without its code, in an interface or an abstract class.
+fn signature(node: Node<'_>, c: &mut Collector<'_>) -> Action {
+    let Some(name) = node.child_by_field_name("name") else {
+        return Action::Descend;
+    };
+    // In a class with a body, this is one of several ways to call the method that follows.
+    let is_overload = node.kind() == "method_signature"
+        && node
+            .parent()
+            .is_some_and(|parent| parent.kind() == "class_body");
+    if is_overload || !c.in_type_body() {
+        return Action::Skip;
+    }
+    let function = function_type(node);
+    if node.kind() == "property_signature" && function.is_none() {
+        let ty = node.child_by_field_name("type");
+        c.field(c.text(name), ty.and_then(|ty| ts_type(ty, c.src)), false);
+        return Action::Skip;
+    }
+    Action::Callable(CallableSpec {
+        name: Some(c.text(name).to_owned()),
+        name_range: Some((name.start_byte(), name.end_byte())),
+        kind: CallableKind::Method,
+        container: None,
+        namespace: None,
+        params: params(function.unwrap_or(node), c),
+    })
 }
 
 fn params(node: Node<'_>, c: &Collector<'_>) -> Vec<(String, Option<String>)> {
@@ -276,7 +424,10 @@ impl Js {
                     false,
                 ),
             };
-            c.declare_typed(&text, ty, exact, false);
+            match (ty, value) {
+                (None, Some(value)) => c.declare_value(&text, receiver_from(value, c.src)),
+                (ty, _) => c.declare_typed(&text, ty, exact, false),
+            }
             if let Some(value) = value {
                 if CLOSURE_KINDS.contains(&value.kind()) {
                     c.name_closure(value, &text);
@@ -452,6 +603,8 @@ impl Js {
                 "function_declaration"
                 | "generator_function_declaration"
                 | "class_declaration"
+                | "interface_declaration"
+                | "type_alias_declaration"
                 | "abstract_class_declaration" => {
                     if let Some(name) = declaration.child_by_field_name("name") {
                         names.push(c.text(name).to_owned());
@@ -628,11 +781,49 @@ impl JsScheme {
             && module != "."
             && module != ".."
         {
-            return ModuleRef::External;
+            return match self.at_root(ctx, from, module) {
+                Some(path) => ModuleRef::File(path),
+                None => ModuleRef::External,
+            };
         }
         let Some(base) = join_normalized(dirname(from), module) else {
             return ModuleRef::Unknown;
         };
+        match self.file_at(ctx, base) {
+            Some(path) => ModuleRef::File(path),
+            None => ModuleRef::Unknown,
+        }
+    }
+
+    /// `@/a/b` and `src/a/b`, which most projects set up to begin at the folder with their code.
+    fn at_root(&self, ctx: &ResolutionContext<'_>, from: &str, module: &str) -> Option<String> {
+        let short = ["@/", "~/", "#/"]
+            .iter()
+            .find_map(|root| module.strip_prefix(root));
+        let places = match short {
+            Some(rest) => vec![
+                format!("src/{rest}"),
+                rest.to_owned(),
+                format!("app/{rest}"),
+            ],
+            None if module.starts_with("src/") => vec![module.to_owned()],
+            None => return None,
+        };
+        let mut folder = dirname(from);
+        loop {
+            let mut bases = places
+                .iter()
+                .filter_map(|place| join_normalized(folder, place));
+            let found = bases.find_map(|base| self.file_at(ctx, base));
+            if found.is_some() || folder.is_empty() {
+                return found;
+            }
+            folder = dirname(folder);
+        }
+    }
+
+    /// The file that an import of this path means.
+    fn file_at(&self, ctx: &ResolutionContext<'_>, base: String) -> Option<String> {
         let mut candidates = Vec::new();
         candidates.push(base.clone());
         let stem = ["js", "jsx", "mjs", "cjs"]
@@ -654,13 +845,44 @@ impl JsScheme {
         for ext in &order {
             candidates.push(format!("{base}/index{ext}"));
         }
-        match candidates
-            .into_iter()
-            .find(|path| ctx.project.contains(path))
-        {
-            Some(path) => ModuleRef::File(path),
-            None => ModuleRef::Unknown,
+        let mut candidates = candidates.into_iter();
+        candidates.find(|path| ctx.project.contains(path))
+    }
+
+    /// What an import brings for this name. A name can be imported for its type only.
+    fn imported(&self, ctx: &ResolutionContext<'_>, name: &str, as_type: bool) -> ImportLookup {
+        let mut lookup = ImportLookup::default();
+        for import in ctx.file.imports.iter().filter(|import| {
+            import.local == name
+                && matches!(import.kind, ImportKind::Named | ImportKind::Default)
+                && (as_type || !import.type_only)
+        }) {
+            let span = project_span(ctx.path, import.start, import.end);
+            match self.module_ref(ctx, ctx.path, &import.module) {
+                ModuleRef::File(path) => {
+                    let wanted = if import.kind == ImportKind::Default {
+                        "default"
+                    } else {
+                        import.imported.as_str()
+                    };
+                    let mut targets = Vec::new();
+                    self.export_targets(ctx, &path, wanted, 0, &mut targets);
+                    for (target_path, member) in targets {
+                        lookup.hits.push(ImportHit {
+                            path: target_path,
+                            member,
+                            via_type: None,
+                            namespace: None,
+                            rule: "static-import",
+                            span: span.clone(),
+                        });
+                    }
+                }
+                ModuleRef::External => lookup.external = Some((import.module.clone(), span)),
+                ModuleRef::Unknown => {}
+            }
         }
+        lookup
     }
 
     /// Follows exports (including re-exports) to the declaring file and local name.
@@ -717,38 +939,11 @@ impl Scheme for JsScheme {
     }
 
     fn named_import(&self, ctx: &ResolutionContext<'_>, name: &str) -> ImportLookup {
-        let mut lookup = ImportLookup::default();
-        for import in ctx.file.imports.iter().filter(|import| {
-            import.local == name
-                && matches!(import.kind, ImportKind::Named | ImportKind::Default)
-                && !import.type_only
-        }) {
-            let span = project_span(ctx.path, import.start, import.end);
-            match self.module_ref(ctx, ctx.path, &import.module) {
-                ModuleRef::File(path) => {
-                    let wanted = if import.kind == ImportKind::Default {
-                        "default"
-                    } else {
-                        import.imported.as_str()
-                    };
-                    let mut targets = Vec::new();
-                    self.export_targets(ctx, &path, wanted, 0, &mut targets);
-                    for (target_path, member) in targets {
-                        lookup.hits.push(ImportHit {
-                            path: target_path,
-                            member,
-                            via_type: None,
-                            namespace: None,
-                            rule: "static-import",
-                            span: span.clone(),
-                        });
-                    }
-                }
-                ModuleRef::External => lookup.external = Some((import.module.clone(), span)),
-                ModuleRef::Unknown => {}
-            }
-        }
-        lookup
+        self.imported(ctx, name, false)
+    }
+
+    fn type_import(&self, ctx: &ResolutionContext<'_>, name: &str) -> ImportLookup {
+        self.imported(ctx, name, true)
     }
 
     fn module_alias(&self, ctx: &ResolutionContext<'_>, path: &[String]) -> ModuleLookup {

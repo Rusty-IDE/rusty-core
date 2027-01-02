@@ -64,6 +64,14 @@ pub(crate) trait Syntax: Send + Sync {
     fn language(&self) -> LanguageId;
     fn grammar(&self, path: &str) -> Language;
     fn limitations(&self) -> Vec<String>;
+    /// Whether this callable node only declares something that is written elsewhere.
+    fn declared_only(&self, _node: Node<'_>) -> bool {
+        false
+    }
+    /// The type that is written for what this callable node gives back.
+    fn returns(&self, _node: Node<'_>, _src: &str) -> Option<String> {
+        None
+    }
     fn visit(&self, node: Node<'_>, c: &mut Collector<'_>) -> Action;
 }
 
@@ -93,6 +101,8 @@ pub(crate) struct Collector<'s> {
     module_index: Option<usize>,
     type_inits: Vec<(u32, usize)>,
     truncated_depth: bool,
+    /// Span of the node that is visited now.
+    visited: (u32, u32),
 }
 
 const MODULE_KEY: u32 = u32::MAX;
@@ -110,6 +120,7 @@ impl<'s> Collector<'s> {
             module_index: None,
             type_inits: Vec::new(),
             truncated_depth: false,
+            visited: (0, 0),
         }
     }
 
@@ -160,6 +171,11 @@ impl<'s> Collector<'s> {
             .any(|frame| matches!(frame, Frame::Callable { .. }))
     }
 
+    /// Whether declarations here are members of a type.
+    pub fn in_type_body(&self) -> bool {
+        !self.in_callable() && self.current_type().is_some()
+    }
+
     /// Names the next closure whose syntax node is `value` after the variable it initializes.
     pub fn name_closure(&mut self, value: Node<'_>, name: &str) {
         self.pending_closure = Some((value.id(), name.to_owned()));
@@ -189,25 +205,94 @@ impl<'s> Collector<'s> {
             return;
         }
         // Class-body assignments are members, not locals that shadow module-level names.
-        if !self.in_callable() && self.current_type().is_some() {
+        if self.in_type_body() {
             return;
         }
         let binding = LocalBinding {
             name: name.to_owned(),
             ty,
             ty_exact: exact,
+            value: None,
             callable: None,
             is_param,
         };
         self.push_local(binding);
     }
 
-    fn push_local(&mut self, binding: LocalBinding) {
-        let index = self.frames.iter().rev().find_map(|frame| match frame {
-            Frame::Callable { index } => Some(*index),
+    /// Declares a local without a written type, whose type is the one of its value.
+    pub fn declare_value(&mut self, name: &str, value: Receiver) {
+        self.declare(name, false);
+        let index = self.nearest_callable();
+        let locals = match index {
+            Some(index) => &mut self.out.callables[index].locals,
+            None => &mut self.out.module_locals,
+        };
+        let is_it = |local: &&mut LocalBinding| local.name == name && local.ty.is_none();
+        if let Some(local) = locals.iter_mut().rev().find(is_it) {
+            // With several values, the first one counts, as with types.
+            local.value.get_or_insert(value);
+        }
+    }
+
+    /// Records a base that the type gets in this node.
+    pub fn implements(&mut self, ty: &str, base: String, node: Node<'_>) {
+        self.out.implements.push(ImplementsFact {
+            ty: ty.to_owned(),
+            base,
+            namespace: self.namespace.clone(),
+            node_start: node.start_byte() as u32,
+            node_end: node.end_byte() as u32,
+        });
+    }
+
+    /// Records what a framework is told to use. `None` when the class is only offered to it.
+    pub fn wired(&mut self, service: Option<String>, implementation: String) {
+        self.out.wired.push(WiredFact {
+            service,
+            implementation,
+            namespace: self.namespace.clone(),
+        });
+    }
+
+    /// Records a field of the nearest enclosing type. The first type that is known for it counts.
+    pub fn field(&mut self, name: &str, ty: Option<String>, exact: bool) {
+        let enclosing = self.frames.iter().rev().find_map(|frame| match frame {
+            Frame::Type { key, name, .. } => Some((*key, name.as_str())),
             _ => None,
         });
-        match index {
+        let (Some(ty), Some((key, type_name))) = (ty, enclosing) else {
+            return;
+        };
+        let mut types = self.out.types.iter_mut().rev();
+        let Some(owner) = types.find(|item| item.key == key && item.name == type_name) else {
+            return;
+        };
+        if !name.is_empty() && !owner.fields.iter().any(|field| field.name == name) {
+            owner.fields.push(FieldFact {
+                name: name.to_owned(),
+                ty,
+                ty_exact: exact,
+            });
+        }
+    }
+
+    /// The type of a parameter or local of the nearest callable, as far as it is known here.
+    pub fn local_type(&self, name: &str) -> Option<String> {
+        let index = self.nearest_callable()?;
+        let mut locals = self.out.callables[index].locals.iter();
+        locals.find(|local| local.name == name)?.ty.clone()
+    }
+
+    /// Where the nearest callable is in the list of them.
+    fn nearest_callable(&self) -> Option<usize> {
+        self.frames.iter().rev().find_map(|frame| match frame {
+            Frame::Callable { index } => Some(*index),
+            _ => None,
+        })
+    }
+
+    fn push_local(&mut self, binding: LocalBinding) {
+        match self.nearest_callable() {
             Some(index) => {
                 let locals = &mut self.out.callables[index].locals;
                 if let Some(existing) = locals.iter_mut().find(|item| item.name == binding.name) {
@@ -249,6 +334,8 @@ impl<'s> Collector<'s> {
             receiver: spec.receiver,
             start: spec.range.0 as u32,
             end: spec.range.1 as u32,
+            node_start: self.visited.0,
+            node_end: self.visited.1,
         });
     }
 
@@ -281,6 +368,8 @@ impl<'s> Collector<'s> {
                 end,
                 node_start: start,
                 node_end: end,
+                declared_only: false,
+                returns: None,
                 locals: Vec::new(),
             });
             self.type_inits.push((key, self.out.callables.len() - 1));
@@ -298,6 +387,8 @@ impl<'s> Collector<'s> {
                 end: self.src.len() as u32,
                 node_start: 0,
                 node_end: self.src.len() as u32,
+                declared_only: false,
+                returns: None,
                 locals: Vec::new(),
             });
             self.module_index = Some(self.out.callables.len() - 1);
@@ -305,7 +396,13 @@ impl<'s> Collector<'s> {
         MODULE_KEY
     }
 
-    fn enter_callable(&mut self, node: Node<'_>, spec: CallableSpec) {
+    fn enter_callable(
+        &mut self,
+        node: Node<'_>,
+        spec: CallableSpec,
+        declared_only: bool,
+        returns: Option<String>,
+    ) {
         let parent = self.nearest_callable_key();
         let node_start = node.start_byte();
         let mut name = spec.name.filter(|name| !name.is_empty());
@@ -346,6 +443,7 @@ impl<'s> Collector<'s> {
                 name,
                 ty,
                 ty_exact: false,
+                value: None,
                 callable: None,
                 is_param: true,
             })
@@ -361,6 +459,8 @@ impl<'s> Collector<'s> {
             end: end as u32,
             node_start: node_start as u32,
             node_end: node.end_byte() as u32,
+            declared_only,
+            returns,
             locals,
         });
         if (named_by_variable && !directly_in_type) || nested_function {
@@ -368,6 +468,7 @@ impl<'s> Collector<'s> {
                 name,
                 ty: None,
                 ty_exact: false,
+                value: None,
                 callable: Some(key),
                 is_param: false,
             });
@@ -386,6 +487,7 @@ impl<'s> Collector<'s> {
             start: spec.name_range.0 as u32,
             end: spec.name_range.1 as u32,
             bases: spec.bases,
+            fields: Vec::new(),
         });
         self.frames.push(Frame::Type {
             key,
@@ -454,11 +556,13 @@ fn walk(node: Node<'_>, syntax: &dyn Syntax, c: &mut Collector<'_>, depth: usize
     if node.is_error() || !node.is_named() {
         return;
     }
+    c.visited = (node.start_byte() as u32, node.end_byte() as u32);
     match syntax.visit(node, c) {
         Action::Skip => {}
         Action::Descend => walk_children(node, syntax, c, depth),
         Action::Callable(spec) => {
-            c.enter_callable(node, spec);
+            let returns = syntax.returns(node, c.src);
+            c.enter_callable(node, spec, syntax.declared_only(node), returns);
             walk_children(node, syntax, c, depth);
             c.exit();
         }

@@ -8,12 +8,18 @@ use crate::adapters::collector::binding_names;
 use crate::adapters::collector::{Action, CallSpec, CallableSpec, Collector, Syntax, TypeSpec};
 use crate::adapters::facts::*;
 use crate::adapters::resolve::{
-    dirname, project_span, BareTypeCall, ImportHit, ImportLookup, ModuleHit, ModuleLookup, Peer,
-    ResolutionContext, Scheme,
+    dirname, project_span, BareTypeCall, Elsewhere, ImportHit, ImportLookup, ModuleHit,
+    ModuleLookup, Peer, ResolutionContext, Scheme,
 };
 use crate::model::{CallableKind, LanguageId};
 
 pub(crate) struct Go;
+
+/// Without a pointer and the types in brackets: `Card` of `*Card[T]`.
+fn go_type(text: &str) -> Option<String> {
+    let text = text.trim().trim_start_matches('*');
+    simple_type(text.split('[').next()?)
+}
 
 impl Syntax for Go {
     fn language(&self) -> LanguageId {
@@ -28,9 +34,23 @@ impl Syntax for Go {
         vec![
             "resolves package scope (directory plus package clause) and import paths are matched to workspace directories by path suffix (go.mod is not read)".into(),
             "supports functions, methods through named receivers, embedded-struct promotion, composite-literal typed locals, and `T(x)` conversions of workspace types (reported as non-calls)".into(),
-            "interface method calls, function values, generics instantiation, cgo, and build-tag file selection stay unresolved".into(),
+            "an interface is implemented by every type with its methods and as many parameters, whatever their types are; function values, generics instantiation, cgo, and build-tag file selection stay unresolved".into(),
             "imports outside the workspace (standard library and modules) are reported as external targets".into(),
         ]
+    }
+
+    fn declared_only(&self, node: Node<'_>) -> bool {
+        node.kind() == "method_elem"
+    }
+
+    fn returns(&self, node: Node<'_>, src: &str) -> Option<String> {
+        let result = node.child_by_field_name("result")?;
+        let first = match result.kind() {
+            // `(A, error)`
+            "parameter_list" => result.named_child(0)?.child_by_field_name("type")?,
+            _ => result,
+        };
+        go_type(&src[first.byte_range()])
     }
 
     fn visit(&self, node: Node<'_>, c: &mut Collector<'_>) -> Action {
@@ -49,6 +69,29 @@ impl Syntax for Go {
             }
             "type_spec" => self.visit_type_spec(node, c),
             "function_declaration" => self.visit_function_declaration(node, c),
+            "method_elem" => {
+                let name = node.child_by_field_name("name");
+                // The methods of other types count their receiver.
+                let mut all = vec![(String::new(), None)];
+                all.extend(params(node.child_by_field_name("parameters"), c));
+                Action::Callable(CallableSpec {
+                    name: name.map(|n| c.text(n).to_owned()),
+                    name_range: name.map(|n| (n.start_byte(), n.end_byte())),
+                    kind: CallableKind::Method,
+                    container: None,
+                    namespace: None,
+                    params: all,
+                })
+            }
+            "field_declaration" => {
+                let ty = node.child_by_field_name("type");
+                let ty = ty.and_then(|ty| go_type(c.text(ty)));
+                let mut cursor = node.walk();
+                for name in node.children_by_field_name("name", &mut cursor) {
+                    c.field(c.text(name), ty.clone(), false);
+                }
+                Action::Descend
+            }
             "method_declaration" => self.visit_method_declaration(node, c),
             "func_literal" => Action::Callable(CallableSpec {
                 name: None,
@@ -84,6 +127,14 @@ impl Go {
         if let Some(ty) = ty.filter(|t| t.kind() == "struct_type") {
             embedded(ty, c.src, &mut bases);
         }
+        if let Some(ty) = ty.filter(|t| t.kind() == "interface_type") {
+            let mut cursor = ty.walk();
+            let parts = ty.named_children(&mut cursor);
+            for part in parts.filter(|part| part.kind() == "type_elem") {
+                let base = go_type(c.text(part));
+                bases.extend(base.map(|base| last_segment(&base).to_owned()));
+            }
+        }
         Action::Type(TypeSpec {
             name: c.text(name).to_owned(),
             name_range: (name.start_byte(), name.end_byte()),
@@ -113,12 +164,11 @@ impl Go {
             for declaration in receiver.named_children(&mut cursor) {
                 let ty = declaration
                     .child_by_field_name("type")
-                    .and_then(|t| simple_type(c.text(t)))
+                    .and_then(|t| go_type(c.text(t)))
                     .map(|t| last_segment(&t).to_owned());
                 container = ty.clone();
-                if let Some(var) = declaration.child_by_field_name("name") {
-                    all.push((c.text(var).to_owned(), ty));
-                }
+                let var = declaration.child_by_field_name("name");
+                all.push((var.map_or("", |var| c.text(var)).to_owned(), ty));
             }
         }
         all.extend(params(node.child_by_field_name("parameters"), c));
@@ -145,7 +195,7 @@ impl Go {
     fn visit_var_spec(&self, node: Node<'_>, c: &mut Collector<'_>) -> Action {
         let ty = node
             .child_by_field_name("type")
-            .and_then(|t| simple_type(c.text(t)));
+            .and_then(|t| go_type(c.text(t)));
         let mut cursor = node.walk();
         let names: Vec<_> = node.children_by_field_name("name", &mut cursor).collect();
         for name in names {
@@ -186,7 +236,7 @@ fn embedded(node: Node<'_>, src: &str, out: &mut Vec<String>) {
         for field in list.named_children(&mut inner) {
             if field.kind() == "field_declaration" && field.child_by_field_name("name").is_none() {
                 if let Some(ty) = field.child_by_field_name("type") {
-                    if let Some(simple) = simple_type(&src[ty.byte_range()]) {
+                    if let Some(simple) = go_type(&src[ty.byte_range()]) {
                         out.push(last_segment(&simple).to_owned());
                     }
                 }
@@ -202,10 +252,14 @@ fn params(list: Option<Node<'_>>, c: &Collector<'_>) -> Vec<(String, Option<Stri
     for declaration in list.named_children(&mut cursor) {
         let ty = declaration
             .child_by_field_name("type")
-            .and_then(|t| simple_type(c.text(t)));
+            .and_then(|t| go_type(c.text(t)));
         let mut inner = declaration.walk();
         for name in declaration.children_by_field_name("name", &mut inner) {
             out.push((c.text(name).to_owned(), ty.clone()));
+        }
+        // One without a name counts too, because an interface often leaves them out.
+        if declaration.child_by_field_name("name").is_none() {
+            out.push((String::new(), ty));
         }
     }
     out
@@ -237,7 +291,12 @@ fn declare_pairs(
         let literal = value.and_then(|value| literal_type(value, c.src));
         match literal {
             Some(ty) => c.declare_typed(&text, Some(ty), true, false),
-            None => c.declare_typed(&text, declared.clone(), false, false),
+            None => {
+                c.declare_typed(&text, declared.clone(), false, false);
+                if let Some(value) = value {
+                    c.declare_value(&text, receiver_from(value, c.src));
+                }
+            }
         }
         if let Some(value) = value.filter(|v| v.kind() == "func_literal") {
             c.name_closure(value, &text);
@@ -255,7 +314,7 @@ fn literal_type(node: Node<'_>, src: &str) -> Option<String> {
         _ => return None,
     };
     let ty = literal.child_by_field_name("type")?;
-    simple_type(&src[ty.byte_range()])
+    go_type(&src[ty.byte_range()])
 }
 
 impl Go {
@@ -377,14 +436,22 @@ impl Scheme for GoScheme {
         BareTypeCall::Conversion
     }
 
+    fn members_elsewhere(&self) -> Elsewhere {
+        Elsewhere::SameFolder
+    }
+
+    fn implements_by_methods(&self) -> bool {
+        true
+    }
+
     fn peers(&self, ctx: &ResolutionContext<'_>) -> Vec<Peer> {
         let dir = dirname(ctx.path);
-        ctx.project
-            .files()
+        let files = ctx.project.in_folder(dir).iter();
+        files
+            .filter_map(|path| Some((*path, ctx.project.file(path)?)))
             .filter(|(path, file)| {
                 *path != ctx.path
                     && file.language == LanguageId::Go
-                    && dirname(path) == dir
                     && file.package == ctx.file.package
             })
             .map(|(path, _)| Peer {

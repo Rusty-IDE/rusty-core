@@ -59,7 +59,7 @@ impl<S: Scheme> Engine<'_, S> {
         ) {
             return outcome;
         }
-        let lookup = self.scheme.named_import(self.ctx, name);
+        let lookup = self.named_import(name);
         let mut targets = Vec::new();
         let mut rule = "static-import";
         let mut span = None;
@@ -220,6 +220,8 @@ impl<S: Scheme> Engine<'_, S> {
                 "the receiver is an expression whose type is not statically known",
             ),
             Receiver::Path(path) => self.path_member(path, name),
+            Receiver::SelfPath(fields) => self.own_field_member(fields, name),
+            Receiver::ResultOf { .. } => self.result_member(name),
         }
     }
 }

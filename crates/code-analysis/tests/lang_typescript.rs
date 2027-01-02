@@ -6,21 +6,22 @@ use rusty_code_analysis::{CallableKind, Resolution};
 #[tokio::test]
 async fn type_only_imports_are_not_runtime_calls_and_annotations_type_receivers() {
     let lib = "export class Widget {\n  render(): void {}\n  static make(): Widget { return new Widget(); }\n}\nexport interface Shape { area(): number }\nexport function helper(): void {}\n";
-    let main = "import type { helper } from './lib';\nimport { type Shape, Widget } from './lib';\nfunction go(w: Widget, s: Shape, x: Widget | null) {\n  helper();\n  w.render();\n  s.area();\n  x.render();\n  Widget.make();\n}\n";
+    let main = "import type { helper } from './lib';\nimport { type Shape, Widget } from './lib';\nfunction go(w: Widget, s: Shape, x: Widget | null, y: Widget | Shape) {\n  helper();\n  w.render();\n  s.area();\n  x.render();\n  y.render();\n  Widget.make();\n}\n";
     let f = Fixture::new(&[("lib.ts", lib), ("main.ts", main)]).await;
     // `helper` was imported with `import type`, so the call cannot be the exported function.
     f.assert_unresolved("main.ts", "go", "helper", "unresolved-name")
         .await;
-    // Parameters annotated with a workspace class resolve; interface and union types do not.
+    // Parameters annotated with a workspace type resolve. A union does only when all but one of its parts are nothing.
     let renders = f.sites("main.ts", "go", "render").await;
-    assert_eq!(renders.len(), 2);
+    assert_eq!(renders.len(), 3);
     assert_eq!(renders[0].resolution, Resolution::Resolved, "w: Widget");
+    assert_eq!(renders[1].resolution, Resolution::Resolved, "Widget | null");
     assert_eq!(
-        renders[1].resolution,
+        renders[2].resolution,
         Resolution::Unresolved,
         "union-typed receiver stays uncertain"
     );
-    f.assert_unresolved("main.ts", "go", "area", "dynamic-receiver")
+    f.assert_resolved_q("main.ts", "go", "area", "lib.ts", "Shape.area")
         .await;
     f.assert_resolved_q("main.ts", "go", "make", "lib.ts", "Widget.make")
         .await;

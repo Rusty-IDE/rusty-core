@@ -13,6 +13,8 @@ pub struct LocalBinding {
     pub ty: Option<String>,
     /// True when `ty` comes from a constructor initializer (the dynamic type is the static one).
     pub ty_exact: bool,
+    /// What it is set to, when no type is written for it. Then its type is the one of this value.
+    pub value: Option<Receiver>,
     /// Set when the binding names a nested callable (nested `def`, `const f = () => ..`).
     pub callable: Option<u32>,
     pub is_param: bool,
@@ -36,6 +38,10 @@ pub struct CallableFact {
     /// Whole definition range, used for error-region overlap.
     pub node_start: u32,
     pub node_end: u32,
+    /// Declared without a body, as in an interface: something else has the code.
+    pub declared_only: bool,
+    /// The type that it gives back, as far as it is written and has a simple name.
+    pub returns: Option<String>,
     pub locals: Vec<LocalBinding>,
 }
 
@@ -62,6 +68,14 @@ pub enum Receiver {
     Super,
     /// Dotted/scoped path of simple names: `a.b` → `["a", "b"]`.
     Path(Vec<String>),
+    /// Fields reached from the own instance: `this.a.b` → `["a", "b"]`.
+    SelfPath(Vec<String>),
+    /// What another call gives back, and fields of that: `make(1).a` → the bytes of `make(1)` and `["a"]`.
+    ResultOf {
+        start: u32,
+        end: u32,
+        fields: Vec<String>,
+    },
     /// Any other receiver expression.
     Expr,
 }
@@ -76,6 +90,9 @@ pub struct CallFact {
     /// Callee-name span.
     pub start: u32,
     pub end: u32,
+    /// Span of the whole call expression.
+    pub node_start: u32,
+    pub node_end: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,6 +106,15 @@ pub enum TypeKind {
     Module,
 }
 
+/// A field or property whose type is written in the source. Others are left out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldFact {
+    pub name: String,
+    pub ty: String,
+    /// True when it holds the object itself, so that no subtype can be in it (a C++ value).
+    pub ty_exact: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct TypeFact {
     pub key: u32,
@@ -98,6 +124,27 @@ pub struct TypeFact {
     pub start: u32,
     pub end: u32,
     pub bases: Vec<String>,
+    pub fields: Vec<FieldFact>,
+}
+
+/// A base that is given to a type outside of its declaration: `impl Base for Type { .. }`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImplementsFact {
+    pub ty: String,
+    pub base: String,
+    pub namespace: String,
+    /// The block, which has the methods.
+    pub node_start: u32,
+    pub node_end: u32,
+}
+
+/// What a framework is told to use: `bind(Service::class, Implementation::class)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WiredFact {
+    /// `None` for a class that is only offered to the framework, for whatever it implements.
+    pub service: Option<String>,
+    pub implementation: String,
+    pub namespace: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,6 +198,8 @@ pub struct ExtractedFile {
     pub callables: Vec<CallableFact>,
     pub calls: Vec<CallFact>,
     pub types: Vec<TypeFact>,
+    pub implements: Vec<ImplementsFact>,
+    pub wired: Vec<WiredFact>,
     pub imports: Vec<ImportFact>,
     pub exports: Vec<ExportFact>,
     /// Bindings declared outside any callable.
@@ -168,6 +217,8 @@ impl ExtractedFile {
             callables: Vec::new(),
             calls: Vec::new(),
             types: Vec::new(),
+            implements: Vec::new(),
+            wired: Vec::new(),
             imports: Vec::new(),
             exports: Vec::new(),
             module_locals: Vec::new(),
