@@ -62,3 +62,27 @@ async fn a_chrome_that_is_gone_or_hangs_is_an_error() {
         Err(BrowserError::NoPage)
     );
 }
+
+#[tokio::test]
+async fn a_page_that_is_closed_is_noticed_while_chrome_goes_on() {
+    let (wire, chrome) = connected();
+    let mut chrome = BufReader::new(chrome);
+    let closes = async {
+        next(&mut chrome).await;
+        let other =
+            json!({ "method": "Target.detachedFromTarget", "params": { "sessionId": "other" } });
+        say(&mut chrome, other).await;
+        let ours =
+            json!({ "method": "Target.detachedFromTarget", "params": { "sessionId": "page" } });
+        say(&mut chrome, ours).await;
+    };
+    let (waited, ()) = tokio::join!(wire.ask("One", json!({}), Some("page")), closes);
+    assert_eq!(waited, Err(BrowserError::NoPage));
+    let refuses = async {
+        let two = next(&mut chrome).await;
+        let why = json!({ "code": -32_001, "message": "Session with given id not found." });
+        say(&mut chrome, json!({ "id": two["id"], "error": why })).await;
+    };
+    let (asked, ()) = tokio::join!(wire.ask("Two", json!({}), Some("page")), refuses);
+    assert_eq!(asked, Err(BrowserError::NoPage));
+}

@@ -6,7 +6,7 @@ use tokio::time::Instant;
 
 use super::{
     watched::{OpenRequest, State, Watched},
-    wire::{Happened, Reaction},
+    wire::{Happened, Reaction, DETACHED},
 };
 use crate::tools::{browser::page_address::local_port, LogKind};
 
@@ -139,6 +139,10 @@ fn only_told(event: &str, about: &Value, state: &mut State) {
         }
         "Runtime.consoleAPICalled" | "Runtime.exceptionThrown" | "Log.entryAdded" => {
             printed(event, about, state);
+        }
+        // Nothing that it loads is ever finished.
+        DETACHED if about["targetId"].as_str() == state.target.as_deref() => {
+            state.requests.clear();
         }
         "Page.windowOpen" => {
             let notice = format!(

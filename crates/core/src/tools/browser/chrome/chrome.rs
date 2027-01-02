@@ -16,7 +16,7 @@ use crate::{
 };
 
 /// The browser of one run. It is started with the first page, in a window that the user sees. When they close it, the next
-/// page opens another one.
+/// page opens another one. It does not matter whether Chrome ended with its window, or goes on without one as on a Mac.
 pub struct Chrome {
     program: PathBuf,
     visible: Visible,
@@ -36,6 +36,16 @@ impl Chrome {
         find().map(|program| Self::new(program, Visible::No))
     }
 
+    /// Closes the page behind the back of the run.
+    #[cfg(test)]
+    pub(in crate::tools) async fn close_page(&self) {
+        self.window()
+            .await
+            .expect("the test should have opened a page before closing it")
+            .close()
+            .await;
+    }
+
     fn new(program: PathBuf, visible: Visible) -> Self {
         Self {
             program,
@@ -47,6 +57,22 @@ impl Chrome {
 
     async fn window(&self) -> Result<Arc<Window>, BrowserError> {
         self.window.lock().await.clone().ok_or(BrowserError::NoPage)
+    }
+
+    /// Ends a Chrome whose page is gone, so that none goes on without a window and nobody looks at how it was.
+    async fn noticed<T>(
+        &self,
+        used: &Arc<Window>,
+        done: Result<T, BrowserError>,
+    ) -> Result<T, BrowserError> {
+        if matches!(done, Err(BrowserError::NoPage)) {
+            // Another one may have been opened meanwhile.
+            self.window
+                .lock()
+                .await
+                .take_if(|window| Arc::ptr_eq(window, used));
+        }
+        done
     }
 
     async fn start(&self) -> Result<Arc<Window>, BrowserError> {
@@ -69,7 +95,7 @@ impl Browser for Chrome {
     async fn open(&self, page: NewPage, scope: &RunScope) -> Result<(), BrowserError> {
         let work = async {
             if let Ok(window) = self.window().await {
-                match window.go(&page).await {
+                match self.noticed(&window, window.go(&page).await).await {
                     Err(BrowserError::NoPage) => {}
                     done => return done,
                 }
@@ -83,19 +109,23 @@ impl Browser for Chrome {
     }
 
     async fn look(&self) -> Result<PageTree, BrowserError> {
-        self.window().await?.look().await
+        let window = self.window().await?;
+        self.noticed(&window, window.look().await).await
     }
 
     async fn act(&self, act: Act) -> Result<(), BrowserError> {
-        self.window().await?.act_and_wait(act).await
+        let window = self.window().await?;
+        self.noticed(&window, window.act_and_wait(act).await).await
     }
 
     async fn read(&self, what: Reading) -> Result<String, BrowserError> {
-        self.window().await?.read(what).await
+        let window = self.window().await?;
+        self.noticed(&window, window.read(what).await).await
     }
 
     async fn picture(&self, of: PictureOf) -> Result<Picture, BrowserError> {
-        self.window().await?.picture(of).await
+        let window = self.window().await?;
+        self.noticed(&window, window.picture(of).await).await
     }
 
     async fn view(&self) -> Result<PageView, BrowserError> {

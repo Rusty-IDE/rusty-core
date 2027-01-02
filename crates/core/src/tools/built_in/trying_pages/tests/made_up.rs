@@ -94,7 +94,7 @@ async fn a_page_needs_an_app_or_a_full_address_on_this_computer() {
         .steps(json!({ "steps": [{ "do": "click", "on": "e1" }] }))
         .await;
     assert_eq!(problem, Some(ToolProblem::BadArguments));
-    assert!(text.ends_with("Open one with open_page."), "{text}");
+    assert!(text.contains("Open one with open_page"), "{text}");
 }
 
 #[tokio::test]

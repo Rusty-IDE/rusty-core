@@ -42,7 +42,19 @@ pub struct Reaction {
     pub session: Option<String>,
 }
 
-type Waiting = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
+/// What Chrome answers about a page that is gone. On a Mac it goes on without a window, so this is how a closed one is noticed.
+const PAGE_IS_GONE: i64 = -32_001;
+
+/// The event with which Chrome tells that a page is gone.
+pub const DETACHED: &str = "Target.detachedFromTarget";
+
+/// Who waits for an answer.
+struct Asked {
+    answer: oneshot::Sender<Result<Value, BrowserError>>,
+    session: Option<String>,
+}
+
+type Waiting = Arc<Mutex<HashMap<u64, Asked>>>;
 
 /// The connection. Chrome ends when this is dropped.
 pub struct Wire {
@@ -102,7 +114,11 @@ impl Wire {
     ) -> Result<Value, BrowserError> {
         let number = self.next.fetch_add(1, Ordering::Relaxed);
         let (answer, answered) = oneshot::channel();
-        lock(&self.waiting).insert(number, answer);
+        let asked = Asked {
+            answer,
+            session: session.map(str::to_owned),
+        };
+        lock(&self.waiting).insert(number, asked);
         let text = written(number, command, &with, session);
         let exchange = async {
             self.to_chrome.send(text).await.ok()?;
@@ -111,8 +127,7 @@ impl Wire {
         let answer = timeout(LONGEST_ANSWER, exchange).await;
         lock(&self.waiting).remove(&number);
         match answer {
-            Ok(Some(Ok(answer))) => Ok(answer),
-            Ok(Some(Err(why))) => Err(BrowserError::Failed(why)),
+            Ok(Some(answer)) => answer,
             Ok(None) => Err(BrowserError::NoPage),
             Err(_) => Err(BrowserError::Failed(
                 "The page does not answer. A script of it may be running without an end.".into(),
@@ -154,6 +169,15 @@ async fn read(output: &mut (impl AsyncBufReadExt + Unpin)) -> Option<Value> {
     Some(serde_json::from_slice(&text).unwrap_or_default())
 }
 
+fn answer(message: &mut Value) -> Result<Value, BrowserError> {
+    let error = &message["error"];
+    match error["message"].as_str() {
+        Some(_) if error["code"] == PAGE_IS_GONE => Err(BrowserError::NoPage),
+        Some(why) => Err(BrowserError::Failed(why.to_owned())),
+        None => Ok(message["result"].take()),
+    }
+}
+
 /// Hands an answer to who waits for it, and anything else to `hear`.
 fn take(
     mut message: Value,
@@ -162,18 +186,19 @@ fn take(
 ) -> Vec<Reaction> {
     if let Some(number) = message["id"].as_u64() {
         if let Some(who) = lock(waiting).remove(&number) {
-            let answer = match message["error"]["message"].as_str() {
-                Some(why) => Err(why.to_owned()),
-                None => Ok(message["result"].take()),
-            };
             // They may have stopped waiting.
-            who.send(answer).ok();
+            who.answer.send(answer(&mut message)).ok();
         }
         return Vec::new();
     }
     let Some(event) = message["method"].as_str().map(str::to_owned) else {
         return Vec::new();
     };
+    if event == DETACHED {
+        // Its commands are never answered any more.
+        let gone = message["params"]["sessionId"].as_str();
+        lock(waiting).retain(|_, asked| gone.is_none() || asked.session.as_deref() != gone);
+    }
     hear(Happened {
         event,
         about: message["params"].take(),

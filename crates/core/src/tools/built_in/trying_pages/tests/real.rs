@@ -207,3 +207,22 @@ async fn real_page_cannot_ask_or_lead_away() {
         "{text}"
     );
 }
+
+#[tokio::test]
+#[ignore = "needs Chrome"]
+async fn real_browser_that_the_user_closed_is_opened_again() {
+    let address = serve().await;
+    let chrome = Arc::new(Chrome::unseen().expect("Chrome is installed"));
+    let bench = Bench::new(chrome.clone());
+    bench.open(json!({ "page": address })).await;
+    chrome.close_page().await;
+    let text = bench.open(json!({ "page": address })).await;
+    assert!(text.contains("heading \"Sign in\""), "{text}");
+
+    chrome.close_page().await;
+    let steps = json!([{ "do": "expect", "text": "Sign in" }]);
+    let (_, text) = bench.steps(json!({ "steps": steps })).await;
+    assert!(text.contains("open_page"), "{text}");
+    let text = bench.open(json!({ "page": address })).await;
+    assert!(text.contains("heading \"Sign in\""), "{text}");
+}

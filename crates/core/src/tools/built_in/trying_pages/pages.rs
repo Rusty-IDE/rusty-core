@@ -173,7 +173,9 @@ pub(in crate::tools::built_in) fn not_done(error: BrowserError) -> ToolOutcome {
         }
         BrowserError::NoPage => (
             ToolProblem::BadArguments,
-            "No page is open, or the user closed the browser. Open one with open_page.".into(),
+            "No page is open, or the browser was closed. Open one with open_page, which starts the browser again, and go on \
+             from there. Whatever was typed or signed in before is gone."
+                .into(),
         ),
         BrowserError::Failed(why) => (ToolProblem::WorkFailed, why),
     };

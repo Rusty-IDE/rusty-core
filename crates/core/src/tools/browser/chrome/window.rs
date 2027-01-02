@@ -136,6 +136,15 @@ impl Window {
         acted
     }
 
+    /// Closes the page as a user does who closes the window. On a Mac, Chrome goes on without one.
+    #[cfg(test)]
+    pub async fn close(&self) {
+        let target = self.watched.state().target.clone();
+        let with = json!({ "targetId": target });
+        let closed = self.wire.ask("Target.closeTarget", with, None).await;
+        closed.expect("the test's opened Chrome target should still be connected when closed");
+    }
+
     /// The page and every frame in it.
     pub async fn look(&self) -> Result<PageTree, BrowserError> {
         let mut frames = self.ask("Page.getFrameTree", json!({})).await?;
