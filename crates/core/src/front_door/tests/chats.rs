@@ -7,7 +7,7 @@ use tokio::sync::Notify;
 
 use super::support::{bench, builder, change, integration, request, until, Turn, CHAT};
 use crate::{
-    context::conversation::{AppSettings, Pin},
+    context::conversation::{AppSettings, ChatPin, Pin},
     models::Freshness,
     protocol::{Entry, IntegrationName, RunEvent},
     session::DeleteError,
@@ -71,7 +71,7 @@ async fn an_old_chat_is_listed_once_goes_on_and_is_deleted_with_its_file() {
         .expect("the parts fit");
     let listed = core.chats().await.expect("they can be read");
     assert_eq!(listed[0].title, "long ago");
-    core.set_chat_pinned(listed[0].conversation, true)
+    core.set_chat_pinned(listed[0].conversation, ChatPin::Pinned)
         .await
         .expect("old chat can be pinned");
     let pinned = core.chats().await.expect("they can be read");

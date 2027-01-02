@@ -17,7 +17,7 @@ mod visible;
 pub(super) use chat_skills::skill_opened_by;
 pub use chat_skills::ChatSkills;
 pub use conversation_store::{
-    AppSettings, ChatKind, ChatSummary, ConversationStore, Pin, StoredConversation,
+    AppSettings, ChatKind, ChatPin, ChatSummary, ConversationStore, Pin, StoredConversation,
 };
 pub use old_chats::{OldChat, OldChats, OldEntry};
 pub(super) use shown::{shown, text_of};

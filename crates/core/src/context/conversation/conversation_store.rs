@@ -73,12 +73,21 @@ pub trait ConversationStore: Send + Sync {
     async fn set_chat_pinned(
         &self,
         conversation: ConversationId,
-        pinned: bool,
+        pin: ChatPin,
     ) -> Result<(), StoreError>;
 
     /// The user's chats, pinned first, then the one used last first. Chats of sub-agents and chats without a
     /// message are not listed.
     async fn list(&self) -> Result<Vec<ChatSummary>, StoreError>;
+}
+
+/// Whether a saved chat is pinned in the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChatPin {
+    /// It stands above the others.
+    Pinned,
+    /// It stands where it was last used.
+    Unpinned,
 }
 
 /// Whose conversation it is.

@@ -6,7 +6,7 @@ use rusqlite::Connection;
 
 use super::{number, talk, user, CHAT, RUN};
 use crate::{
-    context::conversation::ConversationStore,
+    context::conversation::{ChatPin, ConversationStore},
     protocol::StoreError,
     storage::Database,
     test_support::{new_folder, Watch},
@@ -22,7 +22,10 @@ async fn a_file_is_private_ignored_by_git_and_opened_again() {
     let file = folder.path().join(".rusty/chats/chats.db");
     let saved = talk(&open(&file).expect("it is created"), CHAT, &["one"]).await;
     let again = open(&file).expect("it is there");
-    again.set_chat_pinned(CHAT, true).await.expect("pin");
+    again
+        .set_chat_pinned(CHAT, ChatPin::Pinned)
+        .await
+        .expect("pin");
     drop(again);
     let again = open(&file).expect("it is there");
     assert!(again.list().await.expect("list")[0].pinned);
@@ -52,7 +55,9 @@ async fn version_one_is_upgraded_without_losing_chats() {
     let db = open(&file).expect("upgrade");
     assert_eq!(db.load(CHAT).await.expect("load").entries, saved);
     assert!(!db.list().await.expect("list")[0].pinned);
-    db.set_chat_pinned(CHAT, true).await.expect("pin");
+    db.set_chat_pinned(CHAT, ChatPin::Pinned)
+        .await
+        .expect("pin");
 }
 
 #[tokio::test]

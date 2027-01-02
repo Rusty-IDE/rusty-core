@@ -9,7 +9,7 @@ use super::{
     RunHandle, SettleError, StartError,
 };
 use crate::{
-    context::conversation::{AppSettings, ChatSummary, Pin},
+    context::conversation::{AppSettings, ChatPin, ChatSummary, Pin},
     models::{Freshness, Integration, ModelList, Quota},
     protocol::{
         ConversationId, CredentialName, EntryNumber, IntegrationName, ModelError, PointId, RunId,
@@ -145,13 +145,13 @@ impl Core {
     pub async fn set_chat_pinned(
         &self,
         conversation: ConversationId,
-        pinned: bool,
+        pin: ChatPin,
     ) -> Result<(), StoreError> {
         self.parts.chat(conversation).await?;
         self.parts
             .stores
             .conversations
-            .set_chat_pinned(conversation, pinned)
+            .set_chat_pinned(conversation, pin)
             .await
     }
 

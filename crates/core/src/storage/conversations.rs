@@ -13,7 +13,8 @@ use crate::{
     context::{
         compaction::Compaction,
         conversation::{
-            AppSettings, ChatKind, ChatSummary, ConversationStore, OldChat, Pin, StoredConversation,
+            AppSettings, ChatKind, ChatPin, ChatSummary, ConversationStore, OldChat, Pin,
+            StoredConversation,
         },
     },
     protocol::{
@@ -153,8 +154,9 @@ impl ConversationStore for Database {
     async fn set_chat_pinned(
         &self,
         conversation: ConversationId,
-        pinned: bool,
+        pin: ChatPin,
     ) -> Result<(), StoreError> {
+        let pinned = pin == ChatPin::Pinned;
         self.transaction(move |db, _| {
             let changed = db.execute("UPDATE chats SET list_pinned = ?2 WHERE conversation = ?1 AND parent IS NULL AND messages > 0", params![id(conversation), pinned]).map_err(problem)?;
             if changed == 0 {
